@@ -1,0 +1,10 @@
+flask
+pandapower
+networkx
+numpy
+pandas
+torch
+torch-geometric
+reportlab
+requests
+gunicorn

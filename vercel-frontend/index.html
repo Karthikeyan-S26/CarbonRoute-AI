@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CarbonRoute AI — Smart Grid Command Center</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M17 3 7 18h7l-1 11 12-16h-7l1-10Z" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>CarbonRoute AI</h1>
+          <span class="brand-sub">Carbon-Aware EV Routing &amp; V2G Command Center</span>
+        </div>
+        <span id="grid-status-badge" class="status-badge status-green">
+          <span class="status-dot"></span><span id="grid-status-text">NORMAL</span>
+        </span>
+      </div>
+
+      <nav class="view-switcher" aria-label="Dashboard views">
+        <button type="button" class="view-tab active" data-view="control" id="tab-control">
+          Control Room View
+        </button>
+        <button type="button" class="view-tab" data-view="driver" id="tab-driver">
+          Driver View
+        </button>
+      </nav>
+
+      <div class="header-controls">
+        <div class="hour-control">
+          <div class="hour-label-row">
+            <label for="hour-slider">Simulation Hour</label>
+            <strong id="hour-display">12:00</strong>
+            <span id="period-chip" class="period-chip">SOLAR PEAK</span>
+          </div>
+          <input type="range" id="hour-slider" min="0" max="23" step="1" value="12" />
+          <div class="hour-ticks"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>
+        </div>
+
+        <label class="mode-switch" title="Toggle Shortest-Path Baseline vs. CarbonRoute AI">
+          <input type="checkbox" id="mode-toggle" checked />
+          <span class="mode-track"><span class="mode-thumb"></span></span>
+          <span class="mode-labels">
+            <span id="mode-label-normal" class="mode-off">Normal</span>
+            <span id="mode-label-ai" class="mode-on">CarbonRoute AI</span>
+          </span>
+        </label>
+
+        <a id="export-btn" class="btn btn-export" href="/api/export-pdf" download>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          Export PDF Report
+        </a>
+      </div>
+    </header>
+
+    <div id="alert-strip" class="alert-strip hidden" role="alert"></div>
+
+    <main class="main-content">
+      <!-- ==================== CONTROL ROOM VIEW ==================== -->
+      <section id="view-control" class="view-section">
+        <div class="kpi-row">
+          <article class="kpi-card">
+            <div class="kpi-head"><span>Active Tariff</span><span class="kpi-icon">&#8377;</span></div>
+            <div class="kpi-value" id="kpi-tariff">&#8377;6.00<span class="kpi-unit">/kWh</span></div>
+            <div class="kpi-foot" id="kpi-tariff-foot">Solar Peak ToD</div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-head"><span>Solar Factor</span><span class="kpi-icon">&#9728;</span></div>
+            <div class="kpi-value" id="kpi-solar">99%<span class="kpi-unit"></span></div>
+            <div class="kpi-foot" id="kpi-solar-foot">2 solar parks online</div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-head"><span>Transformer Load</span><span class="kpi-icon">&#9889;</span></div>
+            <div class="kpi-value" id="kpi-transformer">32.5<span class="kpi-unit">%</span></div>
+            <div class="kpi-foot" id="kpi-transformer-foot">33/12.66 kV substation</div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-head"><span>Avg Nodal Carbon Intensity</span><span class="kpi-icon">CO&#8322;</span></div>
+            <div class="kpi-value" id="kpi-nci">303<span class="kpi-unit">gCO2/kWh</span></div>
+            <div class="kpi-foot" id="kpi-nci-foot">CEF live tracing</div>
+          </article>
+        </div>
+
+        <div class="split-control">
+          <div class="panel map-panel">
+            <div class="panel-head">
+              <div>
+                <h2>Bengaluru Smart Grid &amp; Road Network</h2>
+                <p>IEEE 33-bus CEF &middot; 14-node road graph &middot; 5 V2G charging hubs</p>
+              </div>
+              <div class="legend">
+                <span><i class="dot dot-green"></i>GREEN</span>
+                <span><i class="dot dot-yellow"></i>YELLOW</span>
+                <span><i class="dot dot-red"></i>RED</span>
+              </div>
+            </div>
+            <div id="map-slot-control" class="map-slot"></div>
+          </div>
+
+          <div class="chart-column">
+            <div class="panel chart-panel">
+              <div class="panel-head compact">
+                <div>
+                  <h2>Indian ToD Tariff &amp; Solar Curve</h2>
+                  <p>24-hour profile &middot; selected hour highlighted</p>
+                </div>
+              </div>
+              <div class="chart-box"><canvas id="tod-chart"></canvas></div>
+            </div>
+
+            <div class="panel chart-panel">
+              <div class="panel-head compact">
+                <div>
+                  <h2>Baseline vs. CarbonRoute AI</h2>
+                  <p id="comparison-caption">24-hour benchmark</p>
+                </div>
+              </div>
+              <div class="chart-box compact-box"><canvas id="comparison-chart"></canvas></div>
+              <div class="savings-strip" id="comparison-savings"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel table-panel">
+          <div class="panel-head compact">
+            <div>
+              <h2>Live Charging Station Status</h2>
+              <p>Synced with grid power flow &amp; Carbon Emission Flow</p>
+            </div>
+            <span class="table-count" id="station-count">5 stations</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Station Name</th>
+                  <th>Bus</th>
+                  <th>NCI (gCO2/kWh)</th>
+                  <th>Tariff (&#8377;/kWh)</th>
+                  <th>Voltage (p.u.)</th>
+                  <th>Queue</th>
+                  <th>Wait (min)</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="station-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== DRIVER VIEW ==================== -->
+      <section id="view-driver" class="view-section hidden">
+        <div class="split-driver">
+          <div class="panel driver-panel">
+            <div class="panel-head compact">
+              <div>
+                <h2>Driver Route Optimizer</h2>
+                <p>Carbon-aware station &amp; charge-mode recommendation</p>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="start-node-select">Starting Road Node</label>
+              <select id="start-node-select"></select>
+            </div>
+
+            <div class="form-group">
+              <div class="form-label-row">
+                <label for="soc-slider">Current Battery (SoC)</label>
+                <strong id="soc-display">30%</strong>
+              </div>
+              <input type="range" id="soc-slider" min="10" max="90" step="1" value="30" />
+              <div class="hour-ticks"><span>10%</span><span>50%</span><span>90%</span></div>
+            </div>
+
+            <div class="form-group">
+              <label>Driver Mode</label>
+              <div class="seg-group" id="driver-mode-group">
+                <label class="seg-pill"><input type="radio" name="driver-mode" value="urgent" /><span>Urgent</span></label>
+                <label class="seg-pill"><input type="radio" name="driver-mode" value="budget" /><span>Budget</span></label>
+                <label class="seg-pill"><input type="radio" name="driver-mode" value="eco" checked /><span>Eco</span></label>
+              </div>
+            </div>
+
+            <div class="toggle-row">
+              <div>
+                <label for="emergency-toggle">Emergency EV Priority</label>
+                <small>E.g. electric ambulance &mdash; bypasses queue</small>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="emergency-toggle" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+
+            <button type="button" class="btn btn-primary" id="find-route-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M12 21s7-5.686 7-11a7 7 0 1 0-14 0c0 5.314 7 11 7 11Z" stroke-linejoin="round" />
+                <circle cx="12" cy="10" r="2.5" />
+              </svg>
+              Find Best Station
+            </button>
+
+            <div id="route-result" class="route-result hidden">
+              <div class="route-result-head">
+                <div>
+                  <span class="result-eyebrow" id="result-mode-label">CARBONROUTE AI RECOMMENDATION</span>
+                  <h3 id="result-station">Indiranagar Solar Hub</h3>
+                </div>
+                <span id="result-status" class="pill pill-green">GREEN</span>
+              </div>
+              <div class="result-grid">
+                <div class="result-item"><span>Distance</span><strong id="result-distance">0.0 km</strong></div>
+                <div class="result-item"><span>Charge Rate</span><strong id="result-rate">+22 kW</strong></div>
+                <div class="result-item"><span>Est. Wait</span><strong id="result-wait">0 min</strong></div>
+                <div class="result-item"><span>Trip Cost</span><strong id="result-cost">&#8377;0.00</strong></div>
+                <div class="result-item"><span>CO2 Emitted</span><strong id="result-co2">0.00 kg</strong></div>
+                <div class="result-item"><span>Live NCI</span><strong id="result-nci">0 gCO2/kWh</strong></div>
+              </div>
+              <div class="result-savings">
+                <span class="savings-title">Savings vs. Nearest Station</span>
+                <div class="savings-values">
+                  <span id="result-save-cost" class="saving-chip">&#8377;0.00 saved</span>
+                  <span id="result-save-co2" class="saving-chip">0.00 kg CO2 saved</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel map-panel driver-map-panel">
+            <div class="panel-head">
+              <div>
+                <h2>Recommended Route Map</h2>
+                <p>Highlighted path from start node to recommended V2G station</p>
+              </div>
+              <div class="legend">
+                <span><i class="dot dot-route"></i>Recommended Route</span>
+              </div>
+            </div>
+            <div id="map-slot-driver" class="map-slot"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>CarbonRoute AI &middot; IEEE 33-bus pandapower &middot; CEF NCI &middot; GCN-PPO</span>
+      <span id="footer-status">All systems nominal</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="/static/js/dashboard.js"></script>
+</body>
+</html>

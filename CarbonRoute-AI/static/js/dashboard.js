@@ -1,0 +1,729 @@
+/* CarbonRoute-AI — Smart Grid Command Center dashboard (Vanilla JS + Leaflet + Chart.js) */
+
+// Switch this to your Hugging Face Spaces URL when deploying the frontend to Vercel.
+const API_BASE = "";
+
+const STATUS_COLORS = {
+  GREEN: "#22c55e",
+  YELLOW: "#f59e0b",
+  RED: "#ef4444",
+};
+
+// Shown only before any live trips have been logged (from offline GCN-PPO evaluation).
+const BENCHMARK_COMPARISON = {
+  baseline: { total_co2_kg: 651.89, total_cost_inr: 9163.84, avg_wait_min: 2.7 },
+  ai: { total_co2_kg: 535.04, total_cost_inr: 7997.36, avg_wait_min: 2.7 },
+  savings: { co2_saved_kg: 116.85, co2_saved_pct: 17.9, cost_saved_inr: 1166.48, cost_saved_pct: 12.7 },
+};
+
+const app = {
+  hour: 12,
+  mode: "ai",
+  data: null,
+  comparison: null,
+  activeView: "control",
+  reqSeq: 0,
+  hourTimer: null,
+  map: null,
+  mapDiv: null,
+  roadLayer: null,
+  stationLayer: null,
+  routeLayer: null,
+  stationMarkers: {},
+  todChart: null,
+  compChart: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+
+function rupee(value, decimals = 2) {
+  return "\u20b9" + Number(value || 0).toFixed(decimals);
+}
+
+function periodLabel(period) {
+  return String(period || "NORMAL").replace("_", " ");
+}
+
+function periodClass(period) {
+  if (period === "SOLAR_PEAK") return "";
+  if (period === "COAL_PEAK") return "coal";
+  return "normal";
+}
+
+function statusPill(status) {
+  const key = STATUS_COLORS[status] ? status : "RED";
+  return `<span class="pill pill-${key.toLowerCase()}">${escapeHtml(key)}</span>`;
+}
+
+async function fetchJson(path, options = {}) {
+  const response = await fetch(API_BASE + path, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch (_) {
+    payload = null;
+  }
+  if (!response.ok) {
+    throw new Error((payload && payload.error) || `Request failed (${response.status})`);
+  }
+  return payload;
+}
+
+let toastTimer = null;
+function showToast(message) {
+  const el = $("toast");
+  el.textContent = message;
+  el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
+}
+
+/* ------------------------------------------------------------------ */
+/* Leaflet map                                                         */
+/* ------------------------------------------------------------------ */
+
+function initMap() {
+  if (typeof L === "undefined") return;
+  const slot = $("map-slot-control");
+  app.mapDiv = document.createElement("div");
+  app.mapDiv.id = "map";
+  slot.appendChild(app.mapDiv);
+
+  app.map = L.map("map", {
+    center: [12.953, 77.640],
+    zoom: 12,
+    minZoom: 10,
+    maxZoom: 17,
+    zoomControl: true,
+    preferCanvas: true,
+  });
+
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; CARTO',
+    subdomains: "abcd",
+    maxZoom: 19,
+  }).addTo(app.map);
+
+  app.roadLayer = L.layerGroup().addTo(app.map);
+  app.stationLayer = L.layerGroup().addTo(app.map);
+  app.routeLayer = L.layerGroup().addTo(app.map);
+}
+
+function renderRoadGraph(data) {
+  if (!app.map || !Array.isArray(data.road_edges)) return;
+  app.roadLayer.clearLayers();
+
+  const nodeById = {};
+  (data.road_nodes || []).forEach((node) => { nodeById[node.id] = node; });
+
+  (data.road_edges || []).forEach((edge) => {
+    const a = nodeById[edge.source];
+    const b = nodeById[edge.target];
+    if (!a || !b) return;
+    L.polyline([[a.lat, a.lon], [b.lat, b.lon]], {
+      color: "#38bdf8",
+      weight: 2,
+      opacity: 0.32,
+      interactive: false,
+    }).addTo(app.roadLayer);
+  });
+
+  (data.road_nodes || []).forEach((node) => {
+    L.circleMarker([node.lat, node.lon], {
+      radius: 4,
+      color: "#7dd3fc",
+      weight: 1.5,
+      fillColor: "#0f172a",
+      fillOpacity: 0.95,
+    })
+      .bindTooltip(`${escapeHtml(node.id)} \u2014 ${escapeHtml(node.name)}`, { direction: "top" })
+      .addTo(app.roadLayer);
+  });
+
+  if (data.road_nodes && data.road_nodes.length) {
+    const bounds = L.latLngBounds(data.road_nodes.map((n) => [n.lat, n.lon]));
+    app.map.fitBounds(bounds.pad(0.22), { animate: false });
+  }
+}
+
+function stationPopupHtml(station) {
+  const nci = Number(station.nci || 0).toFixed(1);
+  const status = STATUS_COLORS[station.status] ? station.status : "RED";
+  const color = STATUS_COLORS[status];
+  return `
+    <div class="popup-title">${escapeHtml(station.name)}</div>
+    <div class="popup-grid">
+      <span>Grid Bus</span><span>${escapeHtml(station.grid_bus)}</span>
+      <span>Live NCI</span><span>${nci} gCO2/kWh</span>
+      <span>Status</span><span><b class="popup-status" style="color:${color};background:${color}22;border:1px solid ${color}66">${status}</b></span>
+      <span>Voltage</span><span>${Number(station.voltage_pu || 0).toFixed(3)} p.u.</span>
+      <span>Tariff</span><span>${rupee(station.tariff_inr)} / kWh</span>
+      <span>Queue</span><span>${escapeHtml(station.queue)} EV(s)</span>
+      <span>Est. Wait</span><span>${Number(station.wait_min || 0).toFixed(1)} min</span>
+      <span>Capacity</span><span>${Number(station.capacity_kw || 0).toFixed(0)} kW</span>
+    </div>`;
+}
+
+function stationIcon(station) {
+  const status = STATUS_COLORS[station.status] ? station.status : "RED";
+  const color = STATUS_COLORS[status];
+  return L.divIcon({
+    className: "station-icon-wrapper",
+    html: `<div class="station-marker" style="--station-color:${color}">
+             <span class="station-pulse"></span>
+             <span class="station-core">&#9889;</span>
+             <span class="station-queue">${escapeHtml(station.queue)}</span>
+           </div>`,
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
+    popupAnchor: [0, -18],
+  });
+}
+
+function renderStations(data) {
+  if (!app.map || !Array.isArray(data.stations)) return;
+  app.stationLayer.clearLayers();
+  app.stationMarkers = {};
+
+  data.stations.forEach((station) => {
+    const marker = L.marker([station.lat, station.lon], {
+      icon: stationIcon(station),
+      zIndexOffset: 400,
+    })
+      .bindPopup(stationPopupHtml(station))
+      .bindTooltip(`${escapeHtml(station.name)} \u00b7 ${escapeHtml(station.status)}`, { direction: "top" })
+      .addTo(app.stationLayer);
+    app.stationMarkers[station.name] = marker;
+  });
+}
+
+function moveMapToView(view) {
+  if (!app.map || !app.mapDiv) return;
+  const slot = $(view === "driver" ? "map-slot-driver" : "map-slot-control");
+  if (!slot) return;
+  if (app.mapDiv.parentNode !== slot) slot.appendChild(app.mapDiv);
+  requestAnimationFrame(() => {
+    app.map.invalidateSize();
+    setTimeout(() => app.map.invalidateSize(), 120);
+  });
+}
+
+function clearRoute() {
+  if (app.routeLayer) app.routeLayer.clearLayers();
+}
+
+function drawRoute(result) {
+  if (!app.map) return;
+  clearRoute();
+  if (!result || !Array.isArray(result.route) || result.route.length < 2) return;
+
+  // Glowing recommended route line.
+  L.polyline(result.route, {
+    color: "#22d3ee",
+    weight: 13,
+    opacity: 0.22,
+    lineCap: "round",
+    lineJoin: "round",
+    interactive: false,
+  }).addTo(app.routeLayer);
+
+  L.polyline(result.route, {
+    color: "#34d399",
+    weight: 5,
+    opacity: 0.98,
+    lineCap: "round",
+    lineJoin: "round",
+    dashArray: "1 0",
+  })
+    .bindPopup(`<div class="popup-title">Recommended Route</div>
+      <div class="popup-grid">
+        <span>Destination</span><span>${escapeHtml(result.station_name)}</span>
+        <span>Distance</span><span>${Number(result.distance_km || 0).toFixed(2)} km</span>
+        <span>Travel</span><span>${Number(result.travel_min || 0).toFixed(1)} min</span>
+      </div>`)
+    .addTo(app.routeLayer);
+
+  const start = result.route[0];
+  L.circleMarker(start, {
+    radius: 8,
+    color: "#f8fafc",
+    weight: 2.5,
+    fillColor: "#22d3ee",
+    fillOpacity: 0.9,
+  })
+    .bindTooltip("EV Start", { direction: "top" })
+    .addTo(app.routeLayer);
+
+  const end = result.route[result.route.length - 1];
+  L.circleMarker(end, {
+    radius: 14,
+    color: "#34d399",
+    weight: 2,
+    fillColor: "#34d399",
+    fillOpacity: 0.15,
+    interactive: false,
+  }).addTo(app.routeLayer);
+
+  app.map.fitBounds(L.latLngBounds(result.route).pad(0.28), { animate: true, maxZoom: 15 });
+  if (app.stationMarkers[result.station_name]) {
+    setTimeout(() => app.stationMarkers[result.station_name].openPopup(), 350);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Chart.js charts                                                     */
+/* ------------------------------------------------------------------ */
+
+function chartDefaults() {
+  if (typeof Chart === "undefined") return;
+  Chart.defaults.color = "#93a4bb";
+  Chart.defaults.font.family = 'Inter, "Segoe UI", system-ui, sans-serif';
+  Chart.defaults.font.size = 11;
+}
+
+function todBarColors(curve, hour) {
+  return (curve || []).map((item) => {
+    if (item.hour === hour) return "#34d399";
+    if (item.period === "COAL_PEAK") return "rgba(239, 68, 68, 0.55)";
+    if (item.period === "SOLAR_PEAK") return "rgba(34, 197, 94, 0.55)";
+    return "rgba(56, 189, 248, 0.45)";
+  });
+}
+
+function solarPointRadii(curve, hour) {
+  return (curve || []).map((item) => (item.hour === hour ? 5.5 : 0));
+}
+
+function initCharts() {
+  if (typeof Chart === "undefined") return;
+  chartDefaults();
+  const curve = (app.data && app.data.curve_24h) || [];
+  const labels = curve.map((c) => `${String(c.hour).padStart(2, "0")}:00`);
+
+  const todCtx = $("tod-chart").getContext("2d");
+  app.todChart = new Chart(todCtx, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        {
+          type: "bar",
+          label: "Tariff (\u20b9/kWh)",
+          data: curve.map((c) => c.tariff_inr),
+          backgroundColor: todBarColors(curve, app.hour),
+          borderRadius: 3,
+          yAxisID: "y",
+          order: 2,
+        },
+        {
+          type: "line",
+          label: "Solar Factor (%)",
+          data: curve.map((c) => Math.round(c.solar_factor * 100)),
+          borderColor: "#facc15",
+          backgroundColor: "rgba(250, 204, 21, 0.12)",
+          borderWidth: 2,
+          tension: 0.35,
+          fill: true,
+          pointBackgroundColor: "#facc15",
+          pointRadius: solarPointRadii(curve, app.hour),
+          pointHoverRadius: 5,
+          yAxisID: "y1",
+          order: 1,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { labels: { boxWidth: 10, usePointStyle: true, padding: 12 } },
+        tooltip: {
+          backgroundColor: "rgba(10, 17, 28, 0.95)",
+          borderColor: "rgba(148, 163, 184, 0.3)",
+          borderWidth: 1,
+        },
+      },
+      scales: {
+        x: {
+          ticks: { maxTicksLimit: 8, color: "#64748b" },
+          grid: { display: false },
+        },
+        y: {
+          position: "left",
+          beginAtZero: true,
+          suggestedMax: 16,
+          title: { display: true, text: "\u20b9/kWh", color: "#38bdf8", font: { size: 10 } },
+          ticks: { stepSize: 4 },
+          grid: { color: "rgba(148, 163, 184, 0.10)" },
+        },
+        y1: {
+          position: "right",
+          beginAtZero: true,
+          max: 100,
+          title: { display: true, text: "Solar %", color: "#facc15", font: { size: 10 } },
+          ticks: { stepSize: 25 },
+          grid: { drawOnChartArea: false },
+        },
+      },
+    },
+  });
+
+  const compCtx = $("comparison-chart").getContext("2d");
+  app.compChart = new Chart(compCtx, {
+    type: "bar",
+    data: {
+      labels: [["Shortest-Path", "Baseline"], ["CarbonRoute AI", "(GCN-PPO)"]],
+      datasets: [
+        {
+          label: "CO2 (kg)",
+          data: [0, 0],
+          backgroundColor: ["rgba(239, 68, 68, 0.6)", "rgba(34, 197, 94, 0.75)"],
+          borderRadius: 5,
+          yAxisID: "y",
+        },
+        {
+          label: "Cost (\u20b9)",
+          data: [0, 0],
+          backgroundColor: ["rgba(148, 163, 184, 0.45)", "rgba(34, 211, 238, 0.75)"],
+          borderRadius: 5,
+          yAxisID: "y1",
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { boxWidth: 10, usePointStyle: true, padding: 12 } },
+        tooltip: {
+          backgroundColor: "rgba(10, 17, 28, 0.95)",
+          borderColor: "rgba(148, 163, 184, 0.3)",
+          borderWidth: 1,
+          callbacks: {
+            label: (ctx) => ctx.dataset.yAxisID === "y1"
+              ? ` ${ctx.dataset.label}: ${rupee(ctx.parsed.y)}`
+              : ` ${ctx.dataset.label}: ${Number(ctx.parsed.y).toFixed(2)} kg`,
+          },
+        },
+      },
+      scales: {
+        x: { ticks: { color: "#cbd5e1", font: { size: 10 } }, grid: { display: false } },
+        y: {
+          position: "left",
+          beginAtZero: true,
+          title: { display: true, text: "CO2 (kg)", color: "#86efac", font: { size: 10 } },
+          grid: { color: "rgba(148, 163, 184, 0.10)" },
+        },
+        y1: {
+          position: "right",
+          beginAtZero: true,
+          title: { display: true, text: "Cost (\u20b9)", color: "#22d3ee", font: { size: 10 } },
+          grid: { drawOnChartArea: false },
+        },
+      },
+    },
+  });
+}
+
+function updateTodHighlight() {
+  if (!app.todChart || !app.data) return;
+  const curve = app.data.curve_24h || [];
+  app.todChart.data.datasets[0].backgroundColor = todBarColors(curve, app.hour);
+  app.todChart.data.datasets[1].pointRadius = solarPointRadii(curve, app.hour);
+  app.todChart.update("none");
+}
+
+function updateComparisonChart() {
+  if (!app.compChart) return;
+  const comp = app.comparison || BENCHMARK_COMPARISON;
+  const base = comp.baseline || {};
+  const ai = comp.ai || {};
+  const savings = comp.savings || {};
+  const isLive = (base.trips || 0) + (ai.trips || 0) > 0;
+
+  app.compChart.data.datasets[0].data = [
+    Number(base.total_co2_kg || 0),
+    Number(ai.total_co2_kg || 0),
+  ];
+  app.compChart.data.datasets[1].data = [
+    Number(base.total_cost_inr || 0),
+    Number(ai.total_cost_inr || 0),
+  ];
+  app.compChart.update();
+
+  $("comparison-caption").textContent = isLive
+    ? `Live comparison \u00b7 ${base.trips || 0} baseline / ${ai.trips || 0} AI trips`
+    : "Offline GCN-PPO benchmark \u00b7 run routes to log live trips";
+
+  const co2Saved = Number(savings.co2_saved_kg || 0);
+  const costSaved = Number(savings.cost_saved_inr || 0);
+  const co2Pct = Number(savings.co2_saved_pct || 0);
+  const costPct = Number(savings.cost_saved_pct || 0);
+  $("comparison-savings").innerHTML = `
+    <span>CO2 saved: ${co2Saved.toFixed(2)} kg (${co2Pct >= 0 ? "+" : ""}${co2Pct.toFixed(1)}%)</span>
+    <span>Cost saved: ${rupee(costSaved)} (${costPct >= 0 ? "+" : ""}${costPct.toFixed(1)}%)</span>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Rendering state                                                     */
+/* ------------------------------------------------------------------ */
+
+function renderHeaderAndKpis(data) {
+  const period = data.period || "NORMAL";
+  $("hour-display").textContent = `${String(app.hour).padStart(2, "0")}:00`;
+  $("period-chip").textContent = periodLabel(period);
+  $("period-chip").className = `period-chip ${periodClass(period)}`;
+
+  const overloaded = (data.overload_alerts || []).length > 0 ||
+    Number(data.transformer_loading_percent || 0) >= 100;
+  const badge = $("grid-status-badge");
+  badge.className = `status-badge ${overloaded ? "status-red" : "status-green"}`;
+  $("grid-status-text").textContent = overloaded ? "OVERLOAD" : "NORMAL";
+  $("footer-status").textContent = overloaded
+    ? `${(data.overload_alerts || []).length} overload alert(s) at ${String(app.hour).padStart(2, "0")}:00`
+    : "All systems nominal";
+
+  const strip = $("alert-strip");
+  if (overloaded) {
+    const alerts = (data.overload_alerts || []).map((a) => escapeHtml(a)).join(" \u00b7 ");
+    strip.textContent = `OVERLOAD ALERT: ${alerts || "Transformer loading at or above 100%"}`;
+    strip.classList.remove("hidden");
+  } else {
+    strip.classList.add("hidden");
+  }
+
+  $("kpi-tariff").innerHTML = `${rupee(data.tariff_inr)}<span class="kpi-unit">/kWh</span>`;
+  $("kpi-tariff-foot").textContent = `${periodLabel(period)} \u00b7 Indian ToD`;
+  $("kpi-solar").innerHTML = `${Math.round(Number(data.solar_factor || 0) * 100)}%<span class="kpi-unit"></span>`;
+  $("kpi-solar-foot").textContent = Number(data.solar_factor || 0) > 0
+    ? "Bengaluru solar parks online" : "No solar generation";
+  $("kpi-transformer").innerHTML = `${Number(data.transformer_loading_percent || 0).toFixed(1)}<span class="kpi-unit">%</span>`;
+  $("kpi-transformer-foot").textContent = overloaded
+    ? "33/12.66 kV transformer overloaded" : "33/12.66 kV substation";
+  $("kpi-nci").innerHTML = `${Number(data.avg_nci || 0).toFixed(0)}<span class="kpi-unit">gCO2/kWh</span>`;
+  $("kpi-nci-foot").textContent = (data.overload_alerts || []).length
+    ? `${(data.overload_alerts || []).length} overload alert(s)` : "CEF live tracing";
+}
+
+function renderStationTable(data) {
+  const stations = data.stations || [];
+  $("station-count").textContent = `${stations.length} stations`;
+  $("station-table-body").innerHTML = stations.map((s) => `
+    <tr data-station="${escapeHtml(s.name)}" style="cursor:pointer">
+      <td class="station-name-cell">${escapeHtml(s.name)}</td>
+      <td>${escapeHtml(s.grid_bus)}</td>
+      <td>${Number(s.nci || 0).toFixed(1)}</td>
+      <td>${rupee(s.tariff_inr)}</td>
+      <td>${Number(s.voltage_pu || 0).toFixed(3)}</td>
+      <td>${escapeHtml(s.queue)}</td>
+      <td>${Number(s.wait_min || 0).toFixed(1)}</td>
+      <td>${statusPill(s.status)}</td>
+    </tr>`).join("");
+
+  document.querySelectorAll("#station-table-body tr").forEach((row) => {
+    row.addEventListener("click", () => {
+      const marker = app.stationMarkers[row.dataset.station];
+      if (marker && app.map) {
+        app.map.setView(marker.getLatLng(), 14);
+        marker.openPopup();
+      }
+    });
+  });
+}
+
+function populateRoadNodes(data) {
+  const select = $("start-node-select");
+  const previous = select.value;
+  const nodes = data.road_nodes || [];
+  select.innerHTML = nodes.map((node, idx) =>
+    `<option value="${escapeHtml(node.id)}">${escapeHtml(node.id)} \u2014 ${escapeHtml(node.name)}</option>`
+  ).join("");
+  if (previous && nodes.some((n) => n.id === previous)) select.value = previous;
+  else if (nodes.length) select.value = nodes[0].id;
+}
+
+function applyData(data) {
+  app.data = data;
+  if (typeof data.hour === "number") {
+    app.hour = data.hour;
+    $("hour-slider").value = String(data.hour);
+  }
+  if (typeof data.mode === "string") {
+    app.mode = data.mode;
+    $("mode-toggle").checked = data.mode === "ai";
+  }
+  renderHeaderAndKpis(data);
+  renderStationTable(data);
+  populateRoadNodes(data);
+  renderRoadGraph(data);
+  renderStations(data);
+  updateTodHighlight();
+  if (!app.todChart) initCharts();
+}
+
+/* ------------------------------------------------------------------ */
+/* API actions                                                         */
+/* ------------------------------------------------------------------ */
+
+async function loadState(hour) {
+  const seq = ++app.reqSeq;
+  try {
+    const data = await fetchJson(`/api/state?hour=${encodeURIComponent(hour)}`);
+    if (seq !== app.reqSeq) return; // Ignore stale responses from rapid slider moves.
+    applyData(data);
+  } catch (err) {
+    showToast(`Failed to load grid state: ${err.message}`);
+  }
+}
+
+async function toggleMode(mode) {
+  const checkbox = $("mode-toggle");
+  try {
+    const res = await fetchJson("/api/toggle", {
+      method: "POST",
+      body: JSON.stringify({ mode }),
+    });
+    app.mode = res.mode || mode;
+    checkbox.checked = app.mode === "ai";
+    if (res.comparison) {
+      app.comparison = res.comparison;
+      updateComparisonChart();
+    }
+    if (res.state) applyData(res.state);
+  } catch (err) {
+    checkbox.checked = app.mode === "ai";
+    showToast(`Mode toggle failed: ${err.message}`);
+  }
+}
+
+async function findBestStation() {
+  const button = $("find-route-btn");
+  const driverMode = (document.querySelector('input[name="driver-mode"]:checked') || {}).value || "eco";
+  const payload = {
+    start_node: $("start-node-select").value,
+    soc: Number($("soc-slider").value) / 100,
+    driver_mode: driverMode,
+    is_emergency: $("emergency-toggle").checked,
+    hour: app.hour,
+  };
+
+  button.disabled = true;
+  button.textContent = "Optimizing route...";
+  try {
+    const res = await fetchJson("/api/route", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const r = res.route_result || {};
+    const savings = res.savings_vs_baseline || {};
+
+    $("result-mode-label").textContent = res.mode === "ai"
+      ? "CARBONROUTE AI RECOMMENDATION" : "SHORTEST-PATH BASELINE RECOMMENDATION";
+    $("result-station").textContent = r.station_name || "Unknown";
+    $("result-status").className = `pill pill-${String(r.status || "RED").toLowerCase()}`;
+    $("result-status").textContent = r.status || "RED";
+    $("result-distance").textContent = `${Number(r.distance_km || 0).toFixed(2)} km`;
+    $("result-rate").textContent = r.charge_rate_kw || "0 kW";
+    $("result-wait").textContent = `${Number(r.wait_min || 0).toFixed(1)} min`;
+    $("result-cost").textContent = rupee(r.cost_inr);
+    $("result-co2").textContent = `${Number(r.co2_kg || 0).toFixed(3)} kg`;
+    $("result-nci").textContent = `${Number(r.nci || 0).toFixed(1)} gCO2/kWh`;
+
+    const costSaved = Number(savings.cost_saved_inr || 0);
+    const co2Saved = Number(savings.co2_saved_kg || 0);
+    const costChip = $("result-save-cost");
+    const co2Chip = $("result-save-co2");
+    costChip.textContent = `${rupee(Math.abs(costSaved))} ${costSaved >= 0 ? "saved" : "extra"}`;
+    costChip.className = `saving-chip${costSaved < 0 ? " negative" : ""}`;
+    co2Chip.textContent = `${Math.abs(co2Saved).toFixed(3)} kg CO2 ${co2Saved >= 0 ? "saved" : "extra"}`;
+    co2Chip.className = `saving-chip${co2Saved < 0 ? " negative" : ""}`;
+
+    $("route-result").classList.remove("hidden");
+    drawRoute(r);
+
+    // Refresh comparison chart with newly logged trip and updated grid state.
+    const stateRes = await fetchJson(`/api/state?hour=${encodeURIComponent(app.hour)}`);
+    applyData(stateRes);
+    if (app.comparison) updateComparisonChart();
+  } catch (err) {
+    showToast(`Routing failed: ${err.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Find Best Station";
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Event wiring & bootstrap                                            */
+/* ------------------------------------------------------------------ */
+
+function switchView(view) {
+  app.activeView = view;
+  document.querySelectorAll(".view-tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.view === view);
+  });
+  $("view-control").classList.toggle("hidden", view !== "control");
+  $("view-driver").classList.toggle("hidden", view !== "driver");
+  moveMapToView(view);
+  if (app.todChart) app.todChart.resize();
+  if (app.compChart) app.compChart.resize();
+}
+
+function bindEvents() {
+  document.querySelectorAll(".view-tab").forEach((tab) => {
+    tab.addEventListener("click", () => switchView(tab.dataset.view));
+  });
+
+  const slider = $("hour-slider");
+  slider.addEventListener("input", () => {
+    app.hour = Number(slider.value);
+    $("hour-display").textContent = `${String(app.hour).padStart(2, "0")}:00`;
+    clearTimeout(app.hourTimer);
+    app.hourTimer = setTimeout(() => loadState(app.hour), 110);
+  });
+
+  $("mode-toggle").addEventListener("change", (event) => {
+    toggleMode(event.target.checked ? "ai" : "baseline");
+  });
+
+  $("export-btn").href = `${API_BASE}/api/export-pdf`;
+
+  $("soc-slider").addEventListener("input", () => {
+    $("soc-display").textContent = `${$("soc-slider").value}%`;
+  });
+
+  $("find-route-btn").addEventListener("click", findBestStation);
+}
+
+async function bootstrap() {
+  initMap();
+  initCharts();
+  bindEvents();
+  await loadState(app.hour);
+  try {
+    // Retrieve comparison metrics (and keep the checkbox in sync) without flipping mode.
+    const res = await fetchJson("/api/toggle", {
+      method: "POST",
+      body: JSON.stringify({ mode: $("mode-toggle").checked ? "ai" : "baseline" }),
+    });
+    if (res.comparison) {
+      app.comparison = res.comparison;
+      updateComparisonChart();
+    }
+    if (res.state) applyData(res.state);
+  } catch (err) {
+    updateComparisonChart();
+  }
+}
+
+document.addEventListener("DOMContentLoaded", bootstrap);

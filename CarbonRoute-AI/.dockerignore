@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.git/
+.gitignore
+.env
+venv/
+.venv/
+carbonroute.db
+*.pdf
+.pytest_cache/
