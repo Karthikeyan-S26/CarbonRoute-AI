@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
+import time
 from collections import defaultdict
-from typing import Dict, List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
 import networkx as nx
 import requests
@@ -25,11 +28,16 @@ from grid_env import (
 )
 
 ELECTRICITY_MAPS_URL = "https://api.electricitymap.org/v3/carbon-intensity/latest"
+LIVE_GRID_ZONE = "IN-SO"       # Electricity Maps zone: India Southern Grid (Tamil Nadu)
+LIVE_CACHE_TTL_SECONDS = 600.0 # 10-minute cache for live API readings
 GREEN_NCI_LIMIT = 250.0       # gCO2/kWh
 YELLOW_NCI_LIMIT = 550.0      # gCO2/kWh
 API_TIMEOUT_SECONDS = 3.0
 FLOW_EPSILON_MW = 1e-7
 RUPEE = "\u20b9"
+
+_LIVE_CACHE_LOCK = threading.Lock()
+_LIVE_CACHE: Dict[str, Dict[str, Any]] = {}
 
 
 def classify_status(nci_gco2_per_kwh: float) -> str:
@@ -158,18 +166,35 @@ def calculate_nodal_carbon_intensity(net, hour: Optional[int] = None) -> Dict[st
     }
 
 
-def fetch_live_grid_intensity(
-    zone: str = "IN-SO",
+def get_live_grid_status(
+    zone: str = LIVE_GRID_ZONE,
     net=None,
     hour: Optional[int] = None,
-) -> float:
-    """Fetch zone carbon intensity from Electricity Maps, else simulate CEF.
+) -> Dict[str, Any]:
+    """Return live grid carbon intensity metadata for the dashboard.
 
-    Requires the ``ELECTRICITY_MAPS_API_KEY`` (or ``EMAPS_API_KEY``) environment
-    variable. If the key is absent, the API is unreachable, or the response is
-    invalid, gracefully falls back to the mean simulated CEF intensity across
-    the five charging stations.
+    Fetches ``IN-SO`` (India Southern Grid / Tamil Nadu) carbon intensity from
+    Electricity Maps when ``ELECTRICITY_MAPS_API_KEY`` (or ``EMAPS_API_KEY``) is
+    configured, caching successful responses for 10 minutes. Otherwise falls
+    back gracefully to the mean simulated CEF intensity across the five
+    charging stations.
+
+    Returns a dict with ``carbon_intensity``, ``carbon_source``
+    (``"LIVE_API"`` or ``"SIMULATED_CEF"``), ``live_grid_zone``, and
+    ``live_carbon_updated_at`` (ISO timestamp for live readings, ``None`` for
+    simulated fallback).
     """
+    now = time.time()
+    with _LIVE_CACHE_LOCK:
+        cached = _LIVE_CACHE.get(zone)
+    if cached and (now - cached["fetched_at"]) < LIVE_CACHE_TTL_SECONDS:
+        return {
+            "carbon_intensity": cached["carbon_intensity"],
+            "carbon_source": "LIVE_API",
+            "live_grid_zone": zone,
+            "live_carbon_updated_at": cached["updated_at"],
+        }
+
     api_key = os.environ.get("ELECTRICITY_MAPS_API_KEY") or os.environ.get("EMAPS_API_KEY")
     if api_key:
         try:
@@ -180,9 +205,23 @@ def fetch_live_grid_intensity(
                 timeout=API_TIMEOUT_SECONDS,
             )
             response.raise_for_status()
-            intensity = response.json().get("carbonIntensity")
+            data = response.json()
+            intensity = data.get("carbonIntensity")
             if intensity is not None:
-                return float(intensity)
+                live_intensity = round(float(intensity), 2)
+                updated_at = str(data.get("datetime") or datetime.now(timezone.utc).isoformat())
+                with _LIVE_CACHE_LOCK:
+                    _LIVE_CACHE[zone] = {
+                        "fetched_at": now,
+                        "carbon_intensity": live_intensity,
+                        "updated_at": updated_at,
+                    }
+                return {
+                    "carbon_intensity": live_intensity,
+                    "carbon_source": "LIVE_API",
+                    "live_grid_zone": zone,
+                    "live_carbon_updated_at": updated_at,
+                }
         except (requests.RequestException, ValueError, KeyError, TypeError):
             # Offline / invalid response -> fall through to simulated CEF.
             pass
@@ -192,7 +231,22 @@ def fetch_live_grid_intensity(
         env.step_simulation(12 if hour is None else hour)
         net = env.net
     station_nci = calculate_nodal_carbon_intensity(net, hour)
-    return round(sum(station_nci.values()) / len(station_nci), 2)
+    simulated = round(sum(station_nci.values()) / len(station_nci), 2)
+    return {
+        "carbon_intensity": simulated,
+        "carbon_source": "SIMULATED_CEF",
+        "live_grid_zone": zone,
+        "live_carbon_updated_at": None,
+    }
+
+
+def fetch_live_grid_intensity(
+    zone: str = LIVE_GRID_ZONE,
+    net=None,
+    hour: Optional[int] = None,
+) -> float:
+    """Compatibility wrapper returning just the zone carbon intensity."""
+    return get_live_grid_status(zone=zone, net=net, hour=hour)["carbon_intensity"]
 
 
 def build_station_report(net, hour: int) -> List[Dict[str, object]]:

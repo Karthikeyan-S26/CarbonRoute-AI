@@ -56,6 +56,12 @@ _state: Dict[str, Any] = {
     "transformer_loading_percent": 0.0,
     "grid_result": {},
     "curve_24h": [],
+    "live_grid": {
+        "carbon_intensity": 0.0,
+        "carbon_source": "SIMULATED_CEF",
+        "live_grid_zone": cef_carbon.LIVE_GRID_ZONE,
+        "live_carbon_updated_at": None,
+    },
 }
 
 
@@ -86,8 +92,12 @@ def _sync_grid(hour: int) -> Dict[str, Any]:
         grid = _get_grid()
         result = grid.step_simulation(hour, _state["station_loads_kw"])
         nci = calculate_nodal_carbon_intensity(grid.net, hour)
+        live_grid = cef_carbon.get_live_grid_status(
+            zone=cef_carbon.LIVE_GRID_ZONE, net=grid.net, hour=hour
+        )
 
         _state["hour"] = hour
+        _state["live_grid"] = live_grid
         _state["nci"] = nci
         _state["tariff"] = float(result["tariff_inr_per_kwh"])
         _state["solar_factor"] = float(result["solar_factor"])
@@ -171,6 +181,10 @@ def _state_payload() -> Dict[str, Any]:
         "transformer_loading_percent": round(_state["transformer_loading_percent"], 2),
         "overload_alerts": list(_state["overload_alerts"]),
         "avg_nci": round(sum(_state["nci"].values()) / max(1, len(_state["nci"])), 2),
+        "carbon_source": _state["live_grid"]["carbon_source"],
+        "live_grid_zone": _state["live_grid"]["live_grid_zone"],
+        "live_carbon_updated_at": _state["live_grid"]["live_carbon_updated_at"],
+        "live_carbon_intensity": _state["live_grid"]["carbon_intensity"],
         "stations": _stations_payload(),
         "curve_24h": _state["curve_24h"],
     }
@@ -209,15 +223,18 @@ def _comparison_metrics() -> Dict[str, Any]:
 # Routing helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_start_node(start_node: Any) -> Optional[str]:
+def _resolve_node(node: Any) -> Optional[str]:
     """Accept either a 0-based index into ROAD_NODES or a node id like 'R1'."""
     node_ids = list(ROAD_NODES)
-    if isinstance(start_node, int):
-        if 0 <= start_node < len(node_ids):
-            return node_ids[start_node]
+    if isinstance(node, int):
+        if 0 <= node < len(node_ids):
+            return node_ids[node]
         return None
-    text = str(start_node)
+    text = str(node)
     return text if text in ROAD_NODES else None
+
+
+_resolve_start_node = _resolve_node
 
 
 def _nearest_station_idx(start_node: str) -> int:
@@ -367,9 +384,14 @@ def api_route():
         return jsonify({"ok": True})
     data = request.get_json(silent=True) or {}
 
-    start_node = _resolve_start_node(data.get("start_node", 0))
+    start_node = _resolve_node(data.get("start_node", 0))
     if start_node is None:
         return jsonify({"error": "start_node must be an integer 0..13 or a road node id"}), 400
+    dest_node = None
+    if data.get("dest_node") not in (None, ""):
+        dest_node = _resolve_node(data["dest_node"])
+        if dest_node is None:
+            return jsonify({"error": "dest_node must be an integer 0..13 or a road node id"}), 400
     try:
         soc = float(data.get("soc", 0.5))
     except (TypeError, ValueError):
@@ -429,6 +451,16 @@ def api_route():
         charge_mode = 2
 
     selected = _route_metrics(start_node, selected_idx, charge_mode, soc, driver_mode, is_emergency)
+    if dest_node and dest_node != selected["road_node"]:
+        dest_path = nx.shortest_path(graph, selected["road_node"], dest_node, weight="weight")
+        selected["route"] = list(selected["route"]) + [
+            [float(ROAD_NODES[n]["lat"]), float(ROAD_NODES[n]["lon"])]
+            for n in dest_path[1:]
+        ]
+        selected["destination_node"] = dest_node
+        selected["destination_name"] = ROAD_NODES[dest_node]["name"]
+        selected["destination_lat"] = float(ROAD_NODES[dest_node]["lat"])
+        selected["destination_lon"] = float(ROAD_NODES[dest_node]["lon"])
 
     def _pct(saved: float, reference: float) -> float:
         return round(100.0 * saved / reference, 2) if abs(reference) > 1e-9 else 0.0

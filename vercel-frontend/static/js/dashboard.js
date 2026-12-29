@@ -1,5 +1,5 @@
 // Replace with your live Hugging Face Spaces URL after deploying the backend, e.g. "https://<user>-carbonroute-ai.hf.space"
-/* CarbonRoute-AI — Smart Grid Command Center dashboard (Vanilla JS + Leaflet + Chart.js) */
+/* CarbonRoute-AI \u2014 Smart Grid Command Center dashboard (Vanilla JS + Leaflet + Chart.js) */
 
 // Switch this to your Hugging Face Spaces URL when deploying the frontend to Vercel.
 const API_BASE = "https://carbonroute-ai-backend.onrender.com"; // <-- set to your HF Space URL after backend deployment
@@ -19,6 +19,7 @@ const BENCHMARK_COMPARISON = {
 
 const OPERATOR_AUTH_KEY = "carbonroute_operator_auth";
 const OPERATOR_CREDENTIALS = { username: "admin", password: "carbonroute2026" };
+const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 
 const app = {
   hour: 12,
@@ -33,7 +34,17 @@ const app = {
   roadLayer: null,
   stationLayer: null,
   routeLayer: null,
+  userLayer: null,
+  destLayer: null,
   stationMarkers: {},
+  roadNodes: [],
+  stations: [],
+  startPoint: null,
+  destPoint: null,
+  mapPickTarget: "start",
+  suggestionTimer: null,
+  suggestionSeq: 0,
+  suggestionTarget: "dest",
   todChart: null,
   compChart: null,
 };
@@ -48,6 +59,19 @@ function escapeHtml(value) {
 
 function rupee(value, decimals = 2) {
   return "\u20b9" + Number(value || 0).toFixed(decimals);
+}
+
+function stripStationPrefix(name) {
+  return String(name || "").replace(/^#\d+\s*/, "");
+}
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371.0 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function periodLabel(period) {
@@ -119,6 +143,10 @@ function initMap() {
   app.roadLayer = L.layerGroup().addTo(app.map);
   app.stationLayer = L.layerGroup().addTo(app.map);
   app.routeLayer = L.layerGroup().addTo(app.map);
+  app.userLayer = L.layerGroup().addTo(app.map);
+  app.destLayer = L.layerGroup().addTo(app.map);
+
+  app.map.on("click", (event) => handleMapClick(event.latlng));
 }
 
 function renderRoadGraph(data) {
@@ -204,7 +232,7 @@ function renderStations(data) {
       zIndexOffset: 400,
     })
       .bindPopup(stationPopupHtml(station))
-      .bindTooltip(`<span class="station-index">#${idx + 1}</span>${escapeHtml(station.name)}`, {
+      .bindTooltip(`<span class="station-index">#${idx + 1}</span>${escapeHtml(stripStationPrefix(station.name))}`, {
         permanent: true,
         direction: "top",
         offset: [0, -18],
@@ -281,10 +309,266 @@ function drawRoute(result) {
     interactive: false,
   }).addTo(app.routeLayer);
 
+  if (result.destination_lat && result.destination_lon) {
+    drawDestinationMarker({
+      name: result.destination_name || "Destination",
+      lat: Number(result.destination_lat),
+      lon: Number(result.destination_lon),
+    });
+  }
+
   app.map.fitBounds(L.latLngBounds(result.route).pad(0.18), { padding: [50, 50], animate: true, maxZoom: 15 });
   if (app.stationMarkers[result.station_name]) {
     setTimeout(() => app.stationMarkers[result.station_name].openPopup(), 350);
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Google Maps-style search, live GPS & place autocomplete              */
+/* ------------------------------------------------------------------ */
+
+function nearestRoadNode(lat, lon) {
+  const nodes = app.roadNodes || [];
+  if (!nodes.length) return { id: "R0", name: "Chennai", lat: 13.0827, lon: 80.2707 };
+  let best = nodes[0];
+  let bestDist = Infinity;
+  for (const node of nodes) {
+    const dist = haversineKm(lat, lon, Number(node.lat), Number(node.lon));
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = node;
+    }
+  }
+  return best;
+}
+
+function drawStartMarker(entry, isGps = false) {
+  if (!app.map || !app.userLayer || !entry) return;
+  app.userLayer.clearLayers();
+  const html = isGps
+    ? `<div class="user-location-marker"><span class="user-location-pulse"></span><span class="user-location-core"></span></div>`
+    : `<div class="user-location-marker"><span class="user-location-core"></span></div>`;
+  L.marker([entry.lat, entry.lon], {
+    icon: L.divIcon({ className: "station-icon-wrapper", html, iconSize: [30, 30], iconAnchor: [15, 15] }),
+    zIndexOffset: 600,
+  })
+    .bindTooltip(isGps ? `You are here (${escapeHtml(entry.nodeName || entry.node)})` : `Start: ${escapeHtml(entry.name)}`, {
+      direction: "top", offset: [0, -15],
+    })
+    .addTo(app.userLayer);
+}
+
+function drawDestinationMarker(entry) {
+  if (!app.map || !app.destLayer || !entry) return;
+  app.destLayer.clearLayers();
+  L.marker([entry.lat, entry.lon], {
+    icon: L.divIcon({ className: "destination-pin-icon", html: "&#128205;", iconSize: [28, 28], iconAnchor: [14, 28] }),
+    zIndexOffset: 550,
+  })
+    .bindTooltip(`Destination: ${escapeHtml(entry.name)}`, { direction: "top", offset: [0, -26] })
+    .addTo(app.destLayer);
+}
+
+function hideSuggestions() {
+  const box = $("place-suggestions");
+  if (box) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+  }
+}
+
+function localPlaceMatches(query) {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return [];
+  const pool = [
+    ...(app.roadNodes || []).map((n) => ({
+      title: n.name, subtitle: `Tamil Nadu highway node ${n.id}`, lat: n.lat, lon: n.lon,
+    })),
+    ...(app.stations || []).map((s) => ({
+      title: stripStationPrefix(s.name), subtitle: "EV Charging Hub \u00b7 Tamil Nadu", lat: s.lat, lon: s.lon,
+    })),
+  ];
+  return pool.filter((p) => p.title.toLowerCase().includes(q) || p.subtitle.toLowerCase().includes(q)).slice(0, 5);
+}
+
+function renderSuggestions(items, target) {
+  const box = $("place-suggestions");
+  if (!items || !items.length) {
+    hideSuggestions();
+    return;
+  }
+  box.innerHTML = items.map((item, idx) => `
+    <button type="button" class="suggestion-row" data-idx="${idx}" role="option">
+      <span class="suggestion-icon" aria-hidden="true">&#128337;</span>
+      <span class="suggestion-text">
+        <span class="suggestion-title">${escapeHtml(item.title)}</span>
+        <span class="suggestion-sub">${escapeHtml(item.subtitle)}</span>
+      </span>
+    </button>`).join("");
+  box.classList.remove("hidden");
+  box.querySelectorAll(".suggestion-row").forEach((row) => {
+    row.addEventListener("click", () => {
+      const item = items[Number(row.dataset.idx)];
+      setPlace(target, item);
+      hideSuggestions();
+    });
+  });
+}
+
+async function fetchPlaceSuggestions(query, target) {
+  const seq = ++app.suggestionSeq;
+  try {
+    const url = `${NOMINATIM_URL}?format=json&countrycodes=in&limit=5&q=${encodeURIComponent(query)}`;
+    const response = await fetch(url, { headers: { "Accept-Language": "en" } });
+    if (!response.ok) throw new Error("Nominatim unavailable");
+    const rows = await response.json();
+    if (seq !== app.suggestionSeq || target !== app.suggestionTarget) return;
+    const items = (rows || []).map((row) => {
+      const parts = String(row.display_name || "").split(",");
+      return {
+        title: parts[0].trim(),
+        subtitle: parts.slice(1, 4).join(",").trim(),
+        lat: Number(row.lat),
+        lon: Number(row.lon),
+      };
+    }).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
+    renderSuggestions(items.length ? items : localPlaceMatches(query), target);
+  } catch (_) {
+    if (seq === app.suggestionSeq && target === app.suggestionTarget) {
+      renderSuggestions(localPlaceMatches(query), target);
+    }
+  }
+}
+
+function setPlace(target, place) {
+  const lat = Number(place.lat);
+  const lon = Number(place.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  const node = nearestRoadNode(lat, lon);
+  const entry = {
+    name: place.name,
+    lat,
+    lon,
+    node: node.id,
+    nodeName: node.name,
+    isGps: Boolean(place.isGps),
+  };
+  if (target === "start") {
+    app.startPoint = entry;
+    $("start-input").value = entry.name;
+    $("start-clear").classList.remove("hidden");
+    drawStartMarker(entry, entry.isGps);
+  } else {
+    app.destPoint = entry;
+    $("dest-input").value = entry.name;
+    $("dest-clear").classList.remove("hidden");
+    drawDestinationMarker(entry);
+  }
+  const hintVisible = !$("map-pick-hint").classList.contains("hidden");
+  setMapPickTarget(target === "start" ? "destination" : "start", hintVisible);
+  document.querySelectorAll(".quick-chip").forEach((chip) => {
+    chip.classList.toggle("active", target === "dest" && chip.dataset.placeName === entry.name);
+  });
+  hideSuggestions();
+}
+
+function setMapPickTarget(target, showHint = true) {
+  app.mapPickTarget = target;
+  $("map-pick-label").textContent = target === "start" ? "starting point" : "destination";
+  $("map-pick-hint").classList.toggle("hidden", !showHint);
+  if (app.mapDiv) app.mapDiv.classList.toggle("map-pick-active", showHint);
+}
+
+function handleMapClick(latlng) {
+  const target = app.mapPickTarget || "start";
+  const node = nearestRoadNode(latlng.lat, latlng.lon);
+  setPlace(target, {
+    name: `${node.name} (map pin)`,
+    lat: latlng.lat,
+    lon: latlng.lon,
+  });
+  showToast(`${target === "start" ? "Starting point" : "Destination"} set near ${node.id} \u2014 ${node.name}`);
+}
+
+function useCurrentLocation() {
+  if (!navigator.geolocation) {
+    showToast("GPS is not available here. Search a place or tap the map instead.");
+    return;
+  }
+  const button = $("use-location-btn");
+  const originalHtml = button.innerHTML;
+  button.disabled = true;
+  button.textContent = "Finding your location\u2026";
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      button.disabled = false;
+      button.innerHTML = originalHtml;
+      const lat = position.coords.latitude;
+      const lon = position.coords.longitude;
+      const node = nearestRoadNode(lat, lon);
+      setPlace("start", { name: "Your Current Location", lat, lon, isGps: true });
+      drawStartMarker(app.startPoint, true);
+      showToast(`Location found! Nearest highway node: ${node.id} \u2014 ${node.name}`);
+      const boundsPoints = [[lat, lon], ...(app.stations || []).map((s) => [s.lat, s.lon])];
+      if (app.map) app.map.fitBounds(L.latLngBounds(boundsPoints).pad(0.1), { padding: [40, 40], maxZoom: 13 });
+    },
+    () => {
+      button.disabled = false;
+      button.innerHTML = originalHtml;
+      showToast("Could not get GPS location. Search a place or tap the map instead.");
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+  );
+}
+
+function swapPlaces() {
+  const start = app.startPoint;
+  const dest = app.destPoint;
+  app.startPoint = dest;
+  app.destPoint = start;
+  $("start-input").value = dest ? dest.name : "";
+  $("dest-input").value = start ? start.name : "";
+  $("start-clear").classList.toggle("hidden", !dest);
+  $("dest-clear").classList.toggle("hidden", !start);
+  if (app.userLayer) app.userLayer.clearLayers();
+  if (app.destLayer) app.destLayer.clearLayers();
+  if (dest) drawStartMarker(dest, dest.isGps);
+  if (start) drawDestinationMarker(start);
+  hideSuggestions();
+}
+
+function bindSearchInput(inputId, clearId, target) {
+  const input = $(inputId);
+  input.addEventListener("focus", () => setMapPickTarget(target, true));
+  input.addEventListener("input", () => {
+    app.suggestionTarget = target;
+    setMapPickTarget(target, true);
+    $(clearId).classList.toggle("hidden", !input.value.trim());
+    clearTimeout(app.suggestionTimer);
+    const query = input.value.trim();
+    if (query.length < 2) {
+      hideSuggestions();
+      return;
+    }
+    app.suggestionTimer = setTimeout(() => fetchPlaceSuggestions(query, target), 300);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hideSuggestions();
+  });
+  $(clearId).addEventListener("click", () => {
+    input.value = "";
+    $(clearId).classList.add("hidden");
+    if (target === "start") {
+      app.startPoint = null;
+      if (app.userLayer) app.userLayer.clearLayers();
+    } else {
+      app.destPoint = null;
+      if (app.destLayer) app.destLayer.clearLayers();
+      document.querySelectorAll(".quick-chip").forEach((chip) => chip.classList.remove("active"));
+    }
+    hideSuggestions();
+    input.focus();
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -531,6 +815,23 @@ function renderHeaderAndKpis(data) {
   $("kpi-nci").innerHTML = `${Number(data.avg_nci || 0).toFixed(0)}<span class="kpi-unit">gCO2/kWh</span>`;
   $("kpi-nci-foot").textContent = (data.overload_alerts || []).length
     ? `${(data.overload_alerts || []).length} overload alert(s)` : "CEF live tracing";
+  renderCarbonSource(data);
+}
+
+function renderCarbonSource(data) {
+  const isLive = data.carbon_source === "LIVE_API";
+  const zone = data.live_grid_zone || "IN-SO";
+  const text = isLive ? `\u25cf LIVE \u00b7 ${zone}` : "\u25cf SIMULATED CEF";
+  const title = isLive
+    ? `Live Electricity Maps CO2 for ${zone}${data.live_carbon_updated_at ? " at " + data.live_carbon_updated_at : ""} (${data.live_carbon_intensity || 0} gCO2/kWh)`
+    : "Simulated CEF fallback \u2014 set ELECTRICITY_MAPS_API_KEY for live CO2 data";
+  ["carbon-source-badge", "driver-carbon-pill"].forEach((id) => {
+    const badge = $(id);
+    if (!badge) return;
+    badge.textContent = text;
+    badge.title = title;
+    badge.className = `carbon-pill ${isLive ? "carbon-live" : "carbon-simulated"}`;
+  });
 }
 
 function renderStationTable(data) {
@@ -559,15 +860,26 @@ function renderStationTable(data) {
   });
 }
 
-function populateRoadNodes(data) {
-  const select = $("start-node-select");
-  const previous = select.value;
-  const nodes = data.road_nodes || [];
-  select.innerHTML = nodes.map((node, idx) =>
-    `<option value="${escapeHtml(node.id)}">${escapeHtml(node.id)} \u2014 ${escapeHtml(node.name)}</option>`
-  ).join("");
-  if (previous && nodes.some((n) => n.id === previous)) select.value = previous;
-  else if (nodes.length) select.value = nodes[0].id;
+function renderDriverHelpers(data) {
+  app.roadNodes = data.road_nodes || [];
+  app.stations = data.stations || [];
+  const chips = $("quick-hub-chips");
+  if (!chips) return;
+  chips.innerHTML = app.stations.map((station, idx) => `
+    <button type="button" class="quick-chip" data-idx="${idx}" data-place-name="${escapeHtml(stripStationPrefix(station.name))}">
+      &#9889; ${escapeHtml(stripStationPrefix(station.name))}
+    </button>`).join("");
+  chips.querySelectorAll(".quick-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const station = app.stations[Number(chip.dataset.idx)];
+      setPlace("dest", {
+        name: stripStationPrefix(station.name),
+        lat: station.lat,
+        lon: station.lon,
+      });
+      showToast(`Destination: ${stripStationPrefix(station.name)}`);
+    });
+  });
 }
 
 function applyData(data) {
@@ -582,7 +894,7 @@ function applyData(data) {
   }
   renderHeaderAndKpis(data);
   renderStationTable(data);
-  populateRoadNodes(data);
+  renderDriverHelpers(data);
   renderRoadGraph(data);
   renderStations(data);
   if (!app.todChart || !app.compChart) initCharts();
@@ -627,17 +939,19 @@ async function toggleMode(mode) {
 
 async function findBestStation() {
   const button = $("find-route-btn");
+  const originalHtml = button.innerHTML;
   const driverMode = (document.querySelector('input[name="driver-mode"]:checked') || {}).value || "eco";
   const payload = {
-    start_node: $("start-node-select").value,
+    start_node: app.startPoint ? app.startPoint.node : "R0",
     soc: Number($("soc-slider").value) / 100,
     driver_mode: driverMode,
     is_emergency: $("emergency-toggle").checked,
     hour: app.hour,
   };
+  if (app.destPoint) payload.dest_node = app.destPoint.node;
 
   button.disabled = true;
-  button.textContent = "Optimizing route...";
+  button.textContent = "Finding the best station\u2026";
   try {
     const res = await fetchJson("/api/route", {
       method: "POST",
@@ -678,7 +992,7 @@ async function findBestStation() {
     showToast(`Routing failed: ${err.message}`);
   } finally {
     button.disabled = false;
-    button.textContent = "Find Best Station";
+    button.innerHTML = originalHtml;
   }
 }
 
@@ -796,7 +1110,28 @@ function bindEvents() {
   $("export-btn").href = `${API_BASE}/api/export-pdf`;
 
   $("soc-slider").addEventListener("input", () => {
-    $("soc-display").textContent = `${$("soc-slider").value}%`;
+    $("soc-display").textContent = `\ud83d\udd0b ${$("soc-slider").value}%`;
+  });
+
+  bindSearchInput("start-input", "start-clear", "start");
+  bindSearchInput("dest-input", "dest-clear", "dest");
+  $("use-location-btn").addEventListener("click", useCurrentLocation);
+  $("swap-btn").addEventListener("click", swapPlaces);
+  $("map-pick-cancel").addEventListener("click", () => setMapPickTarget(app.mapPickTarget, false));
+  document.querySelectorAll(".vehicle-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll(".vehicle-pill").forEach((p) => {
+        p.classList.toggle("active", p === pill);
+        p.setAttribute("aria-pressed", p === pill ? "true" : "false");
+      });
+    });
+  });
+  document.addEventListener("click", (event) => {
+    const box = $("place-suggestions");
+    if (box && !box.contains(event.target) &&
+        event.target !== $("start-input") && event.target !== $("dest-input")) {
+      hideSuggestions();
+    }
   });
 
   $("find-route-btn").addEventListener("click", findBestStation);

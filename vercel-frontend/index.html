@@ -99,7 +99,7 @@
             <div class="kpi-foot" id="kpi-transformer-foot">33/12.66 kV substation</div>
           </article>
           <article class="kpi-card">
-            <div class="kpi-head"><span>Avg Nodal Carbon Intensity</span><span class="kpi-icon">CO&#8322;</span></div>
+            <div class="kpi-head"><span>Avg Nodal Carbon Intensity</span><span id="carbon-source-badge" class="carbon-pill carbon-simulated" title="Carbon data source">&#9679; SIMULATED CEF</span></div>
             <div class="kpi-value" id="kpi-nci">303<span class="kpi-unit">gCO2/kWh</span></div>
             <div class="kpi-foot" id="kpi-nci-foot">CEF live tracing</div>
           </article>
@@ -177,45 +177,85 @@
       <section id="view-driver" class="view-section">
         <div class="split-driver">
           <div class="panel driver-panel">
-            <div class="panel-head compact">
-              <div>
-                <h2>Driver Route Optimizer</h2>
-                <p>Carbon-aware station &amp; charge-mode recommendation</p>
+            <div class="driver-live-strip">
+              <span id="driver-carbon-pill" class="carbon-pill carbon-simulated" title="Live grid CO2 data source">&#9679; SIMULATED CEF</span>
+              <span class="driver-helper">Search any Tamil Nadu place or tap the map</span>
+            </div>
+
+            <!-- Google Maps-inspired route search card -->
+            <div class="gm-card">
+              <div class="vehicle-pills" id="vehicle-mode-group" role="group" aria-label="Vehicle type">
+                <button type="button" class="vehicle-pill active" data-vehicle="car" aria-pressed="true"><span class="vehicle-emoji">&#128663;</span> Car</button>
+                <button type="button" class="vehicle-pill" data-vehicle="bike" aria-pressed="false"><span class="vehicle-emoji">&#127948;</span> Bike</button>
+                <button type="button" class="vehicle-pill" data-vehicle="auto" aria-pressed="false"><span class="vehicle-emoji">&#128662;</span> Auto-EV</button>
+              </div>
+
+              <div class="gm-route-fields">
+                <div class="gm-rail" aria-hidden="true">
+                  <span class="rail-dot"></span>
+                  <span class="rail-dots"></span>
+                  <span class="rail-pin"></span>
+                </div>
+                <div class="gm-inputs">
+                  <div class="gm-field">
+                    <input type="text" id="start-input" placeholder="Choose starting point, or click map" autocomplete="off" />
+                    <button type="button" class="gm-clear hidden" id="start-clear" aria-label="Clear starting point">&times;</button>
+                  </div>
+                  <div class="gm-divider"></div>
+                  <div class="gm-field">
+                    <input type="text" id="dest-input" placeholder="Choose destination…" autocomplete="off" />
+                    <button type="button" class="gm-clear hidden" id="dest-clear" aria-label="Clear destination">&times;</button>
+                  </div>
+                </div>
+                <button type="button" class="gm-swap" id="swap-btn" title="Swap start and destination" aria-label="Swap start and destination">&#8645;</button>
+              </div>
+
+              <button type="button" class="btn-location" id="use-location-btn">
+                <span class="loc-icon" aria-hidden="true">&#9678;</span> Use Current Location
+              </button>
+
+              <div id="map-pick-hint" class="map-pick-hint hidden">
+                Tap anywhere on the map to set your <strong id="map-pick-label">starting point</strong>
+                <button type="button" id="map-pick-cancel" class="map-pick-cancel">Cancel</button>
+              </div>
+
+              <div id="place-suggestions" class="place-suggestions hidden" role="listbox"></div>
+
+              <div class="quick-hubs">
+                <span class="quick-label">Popular EV Hubs</span>
+                <div class="quick-chips" id="quick-hub-chips"></div>
               </div>
             </div>
 
-            <div class="form-group">
-              <label for="start-node-select">Starting Road Node</label>
-              <select id="start-node-select"></select>
-            </div>
-
-            <div class="form-group">
-              <div class="form-label-row">
-                <label for="soc-slider">Current Battery (SoC)</label>
-                <strong id="soc-display">30%</strong>
+            <div class="driver-simple-controls">
+              <div class="simple-field">
+                <div class="form-label-row">
+                  <label for="soc-slider">&#128267; Battery Level</label>
+                  <strong id="soc-display">&#128267; 30%</strong>
+                </div>
+                <input type="range" id="soc-slider" min="10" max="90" step="1" value="30" />
+                <div class="hour-ticks"><span>10%</span><span>50%</span><span>90%</span></div>
               </div>
-              <input type="range" id="soc-slider" min="10" max="90" step="1" value="30" />
-              <div class="hour-ticks"><span>10%</span><span>50%</span><span>90%</span></div>
-            </div>
 
-            <div class="form-group">
-              <label>Driver Mode</label>
-              <div class="seg-group" id="driver-mode-group">
-                <label class="seg-pill"><input type="radio" name="driver-mode" value="urgent" /><span>Urgent</span></label>
-                <label class="seg-pill"><input type="radio" name="driver-mode" value="budget" /><span>Budget</span></label>
-                <label class="seg-pill"><input type="radio" name="driver-mode" value="eco" checked /><span>Eco</span></label>
+              <div class="simple-field">
+                <label>How do you want to charge?</label>
+                <div class="seg-group" id="driver-mode-group">
+                  <label class="seg-pill"><input type="radio" name="driver-mode" value="urgent" /><span>&#9889; Fast</span></label>
+                  <label class="seg-pill"><input type="radio" name="driver-mode" value="budget" /><span>&#128176; Low Cost</span></label>
+                  <label class="seg-pill"><input type="radio" name="driver-mode" value="eco" checked /><span>&#127807; Clean Green</span></label>
+                </div>
               </div>
-            </div>
 
-            <div class="toggle-row">
-              <div>
-                <label for="emergency-toggle">Emergency EV Priority</label>
-                <small>E.g. electric ambulance &mdash; bypasses queue</small>
+              <div class="toggle-row">
+                <div>
+                  <label for="emergency-toggle">Emergency Vehicle?</label>
+                  <small>Ambulance or emergency EV &mdash; skip the queue</small>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="emergency-toggle" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
               </div>
-              <label class="switch">
-                <input type="checkbox" id="emergency-toggle" />
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
             </div>
 
             <button type="button" class="btn btn-primary" id="find-route-btn">
@@ -223,13 +263,13 @@
                 <path d="M12 21s7-5.686 7-11a7 7 0 1 0-14 0c0 5.314 7 11 7 11Z" stroke-linejoin="round" />
                 <circle cx="12" cy="10" r="2.5" />
               </svg>
-              Find Best Station
+              Find Best Charging Station
             </button>
 
             <div id="route-result" class="route-result hidden">
               <div class="route-result-head">
                 <div>
-                  <span class="result-eyebrow" id="result-mode-label">CARBONROUTE AI RECOMMENDATION</span>
+                  <span class="result-eyebrow" id="result-mode-label">BEST CHARGING STATION FOR YOU</span>
                   <h3 id="result-station">#2 Coimbatore Gandhipuram Solar Hub</h3>
                 </div>
                 <span id="result-status" class="pill pill-green">GREEN</span>
@@ -255,8 +295,8 @@
           <div class="panel map-panel driver-map-panel">
             <div class="panel-head">
               <div>
-                <h2>Recommended Route Map</h2>
-                <p>Highlighted path from start node to recommended V2G station</p>
+                <h2>Your Route on the Map</h2>
+                <p>Tap anywhere to pick a start or destination &middot; green line = best route</p>
               </div>
               <div class="legend">
                 <span><i class="dot dot-route"></i>Recommended Route</span>
