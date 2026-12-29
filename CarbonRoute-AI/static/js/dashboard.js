@@ -107,9 +107,8 @@ function initMap() {
     preferCanvas: true,
   });
 
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; CARTO',
-    subdomains: "abcd",
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     maxZoom: 19,
   }).addTo(app.map);
 
@@ -438,9 +437,13 @@ function initCharts() {
 function updateTodHighlight() {
   if (!app.todChart || !app.data) return;
   const curve = app.data.curve_24h || [];
+  // Refresh full dataset so charts render correctly even if initialized before data arrived.
+  app.todChart.data.labels = curve.map((c) => `${String(c.hour).padStart(2, "0")}:00`);
+  app.todChart.data.datasets[0].data = curve.map((c) => c.tariff_inr);
   app.todChart.data.datasets[0].backgroundColor = todBarColors(curve, app.hour);
+  app.todChart.data.datasets[1].data = curve.map((c) => Math.round(c.solar_factor * 100));
   app.todChart.data.datasets[1].pointRadius = solarPointRadii(curve, app.hour);
-  app.todChart.update("none");
+  app.todChart.update();
 }
 
 function updateComparisonChart() {
@@ -567,8 +570,9 @@ function applyData(data) {
   populateRoadNodes(data);
   renderRoadGraph(data);
   renderStations(data);
+  if (!app.todChart || !app.compChart) initCharts();
   updateTodHighlight();
-  if (!app.todChart) initCharts();
+  updateComparisonChart();
 }
 
 /* ------------------------------------------------------------------ */
@@ -722,8 +726,11 @@ async function bootstrap() {
     }
     if (res.state) applyData(res.state);
   } catch (err) {
+    // Keep benchmark values visible even when the toggle endpoint is unreachable.
     updateComparisonChart();
   }
+  // Ensure benchmark bars render even when no live trips have been logged yet.
+  updateComparisonChart();
 }
 
 document.addEventListener("DOMContentLoaded", bootstrap);
