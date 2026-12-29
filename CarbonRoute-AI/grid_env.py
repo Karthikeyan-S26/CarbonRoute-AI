@@ -8,8 +8,9 @@ The power side loads ``pandapower.networks.case33bw()`` (33 buses, indices 0..32
   i.e. pandapower indices 17 and 32,
 * five EV charging-station loads mapped to road nodes and grid buses.
 
-The road side is a weighted NetworkX graph around Bengaluru (India) whose edge
-weights (``distance_km * traffic_factor``) vary with the Time-of-Day hour.
+The road side is a weighted NetworkX graph along the Tamil Nadu EV highway
+corridor (India) whose edge weights (``distance_km * traffic_factor``) vary with
+the Time-of-Day hour.
 """
 
 from __future__ import annotations
@@ -94,53 +95,53 @@ class ChargingStation:
         return asdict(self)
 
 
-# 14 road nodes around Bengaluru (lat, lon) for the Leaflet.js dashboard.
+# 14 road nodes across the Tamil Nadu highway corridor (lat, lon) for Leaflet.js.
 ROAD_NODES: Dict[str, Dict[str, object]] = {
-    "R0":  {"name": "Vidhana Soudha",       "lat": 12.9796, "lon": 77.5910},
-    "R1":  {"name": "MG Road",              "lat": 12.9750, "lon": 77.6065},
-    "R2":  {"name": "Trinity Circle",       "lat": 12.9726, "lon": 77.6188},
-    "R3":  {"name": "Old Airport Road",     "lat": 12.9719, "lon": 77.6325},
-    "R4":  {"name": "Indiranagar",          "lat": 12.9718, "lon": 77.6412},
-    "R5":  {"name": "Domlur Flyover",       "lat": 12.9610, "lon": 77.6380},
-    "R6":  {"name": "Koramangala 5th Block","lat": 12.9352, "lon": 77.6245},
-    "R7":  {"name": "HSR Layout",           "lat": 12.9116, "lon": 77.6389},
-    "R8":  {"name": "Jayanagar 4th Block",  "lat": 12.9250, "lon": 77.5838},
-    "R9":  {"name": "Lalbagh Botanical Garden", "lat": 12.9516, "lon": 77.5847},
-    "R10": {"name": "Silk Board Junction",  "lat": 12.9177, "lon": 77.6228},
-    "R11": {"name": "ORR Electronic City",  "lat": 12.8990, "lon": 77.6700},
-    "R12": {"name": "Marathahalli",         "lat": 12.9569, "lon": 77.7011},
-    "R13": {"name": "Whitefield ITPL",      "lat": 12.9698, "lon": 77.7499},
+    "R0":  {"name": "Chennai",       "lat": 13.0827, "lon": 80.2707},
+    "R1":  {"name": "Kanchipuram",   "lat": 12.8342, "lon": 79.7036},
+    "R2":  {"name": "Vellore",       "lat": 12.9165, "lon": 79.1325},
+    "R3":  {"name": "Krishnagiri",   "lat": 12.5235, "lon": 78.5873},
+    "R4":  {"name": "Salem",         "lat": 11.6643, "lon": 78.1460},
+    "R5":  {"name": "Erode",         "lat": 11.3410, "lon": 77.7172},
+    "R6":  {"name": "Coimbatore",    "lat": 11.0168, "lon": 76.9558},
+    "R7":  {"name": "Karur",         "lat": 10.9639, "lon": 78.0826},
+    "R8":  {"name": "Tiruppur",      "lat": 11.1085, "lon": 77.3411},
+    "R9":  {"name": "Dindigul",      "lat": 10.3673, "lon": 77.9803},
+    "R10": {"name": "Madurai",       "lat":  9.9252, "lon": 78.1198},
+    "R11": {"name": "Trichy",        "lat": 10.7905, "lon": 78.7047},
+    "R12": {"name": "Thanjavur",     "lat": 10.7870, "lon": 79.1378},
+    "R13": {"name": "Villupuram",    "lat": 11.9404, "lon": 79.4861},
 }
 
-# (road node A, road node B, baseline congestion multiplier)
+# (road node A, road node B, baseline congestion multiplier) along NH 44 / 48 / 544 corridors
 ROAD_EDGES: List[tuple] = [
-    ("R0",  "R1",  1.25),
-    ("R1",  "R2",  1.35),
-    ("R2",  "R3",  1.20),
-    ("R3",  "R4",  1.15),
-    ("R3",  "R5",  1.10),
-    ("R5",  "R4",  1.10),
-    ("R5",  "R6",  1.20),
-    ("R6",  "R10", 1.30),
-    ("R10", "R7",  1.10),
-    ("R7",  "R11", 1.15),
-    ("R10", "R11", 1.20),
-    ("R0",  "R9",  1.10),
-    ("R9",  "R8",  1.15),
-    ("R8",  "R10", 1.25),
-    ("R9",  "R6",  1.20),
-    ("R4",  "R12", 1.25),
-    ("R12", "R13", 1.20),
-    ("R11", "R12", 1.05),
+    ("R0",  "R1",  1.20),   # Chennai - Kanchipuram (NH 48 / GST Road)
+    ("R1",  "R13", 1.15),   # Kanchipuram - Villupuram
+    ("R13", "R12", 1.15),   # Villupuram - Thanjavur
+    ("R12", "R11", 1.10),   # Thanjavur - Trichy
+    ("R1",  "R2",  1.15),   # Kanchipuram - Vellore
+    ("R2",  "R3",  1.10),   # Vellore - Krishnagiri (NH 48)
+    ("R3",  "R4",  1.15),   # Krishnagiri - Salem (NH 44)
+    ("R4",  "R5",  1.10),   # Salem - Erode (NH 44)
+    ("R5",  "R6",  1.10),   # Erode - Coimbatore (NH 544)
+    ("R5",  "R8",  1.05),   # Erode - Tiruppur
+    ("R8",  "R6",  1.10),   # Tiruppur - Coimbatore
+    ("R4",  "R7",  1.10),   # Salem - Karur (NH 44)
+    ("R7",  "R11", 1.15),   # Karur - Trichy
+    ("R7",  "R9",  1.10),   # Karur - Dindigul
+    ("R9",  "R10", 1.10),   # Dindigul - Madurai
+    ("R10", "R11", 1.20),   # Madurai - Trichy
+    ("R11", "R13", 1.20),   # Trichy - Villupuram
+    ("R2",  "R13", 1.25),   # Vellore - Villupuram
 ]
 
-# Five charging stations: road node + grid bus + geo coordinates + charger specs.
+# Five Tamil Nadu charging stations: road node + IEEE grid bus + geo coordinates + charger specs.
 STATIONS: List[ChargingStation] = [
-    ChargingStation("MG Road Ultra-Fast Hub",  "R1",  2,  12.9750, 77.6065, 150.0, 3),
-    ChargingStation("Indiranagar Solar Hub",   "R4",  18, 12.9718, 77.6412, 120.0, 1),
-    ChargingStation("Koramangala V2G Plaza",   "R6",  15, 12.9352, 77.6245, 180.0, 5),
-    ChargingStation("Jayanagar Community Depot", "R8", 32, 12.9250, 77.5838, 100.0, 0),
-    ChargingStation("Whitefield Tech Park",    "R13", 25, 12.9698, 77.7499, 200.0, 7),
+    ChargingStation("#1 Chennai Guindy Fast Hub",        "R0",  2, 13.0067, 80.2206, 150.0, 3),
+    ChargingStation("#2 Coimbatore Gandhipuram Solar Hub", "R6", 18, 11.0168, 76.9558, 120.0, 1),
+    ChargingStation("#3 Trichy Central V2G Plaza",       "R11", 15, 10.7905, 78.7047, 180.0, 5),
+    ChargingStation("#4 Madurai Mattuthavani Depot",     "R10", 32,  9.9252, 78.1198, 100.0, 0),
+    ChargingStation("#5 Salem Five Roads Tech Park",     "R4",  25, 11.6643, 78.1460, 200.0, 7),
 ]
 
 
@@ -155,7 +156,7 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def build_road_graph() -> nx.Graph:
-    """Build the weighted Bengaluru road graph (distance km + traffic factor)."""
+    """Build the weighted Tamil Nadu road graph (distance km + traffic factor)."""
     graph = nx.Graph()
     for node_id, info in ROAD_NODES.items():
         graph.add_node(node_id, **info)
@@ -176,7 +177,7 @@ def build_road_graph() -> nx.Graph:
 
 
 class GridEnv:
-    """Combined IEEE 33-bus power distribution and Bengaluru road environment."""
+    """Combined IEEE 33-bus power distribution and Tamil Nadu road environment."""
 
     def __init__(self) -> None:
         self.net = pn.case33bw()

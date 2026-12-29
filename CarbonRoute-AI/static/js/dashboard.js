@@ -16,12 +16,15 @@ const BENCHMARK_COMPARISON = {
   savings: { co2_saved_kg: 116.85, co2_saved_pct: 17.9, cost_saved_inr: 1166.48, cost_saved_pct: 12.7 },
 };
 
+const OPERATOR_AUTH_KEY = "carbonroute_operator_auth";
+const OPERATOR_CREDENTIALS = { username: "admin", password: "carbonroute2026" };
+
 const app = {
   hour: 12,
   mode: "ai",
   data: null,
   comparison: null,
-  activeView: "control",
+  activeView: "driver",
   reqSeq: 0,
   hourTimer: null,
   map: null,
@@ -93,15 +96,15 @@ function showToast(message) {
 
 function initMap() {
   if (typeof L === "undefined") return;
-  const slot = $("map-slot-control");
+  const slot = $("map-slot-driver");
   app.mapDiv = document.createElement("div");
   app.mapDiv.id = "map";
   slot.appendChild(app.mapDiv);
 
   app.map = L.map("map", {
-    center: [12.953, 77.640],
-    zoom: 12,
-    minZoom: 10,
+    center: [11.0, 78.2],
+    zoom: 7,
+    minZoom: 6,
     maxZoom: 17,
     zoomControl: true,
     preferCanvas: true,
@@ -151,7 +154,7 @@ function renderRoadGraph(data) {
 
   if (data.road_nodes && data.road_nodes.length) {
     const bounds = L.latLngBounds(data.road_nodes.map((n) => [n.lat, n.lon]));
-    app.map.fitBounds(bounds.pad(0.08), { padding: [50, 50], maxZoom: 15, animate: false });
+    app.map.fitBounds(bounds.pad(0.12), { padding: [50, 50], maxZoom: 15, animate: false });
   }
 }
 
@@ -520,7 +523,7 @@ function renderHeaderAndKpis(data) {
   $("kpi-tariff-foot").textContent = `${periodLabel(period)} \u00b7 Indian ToD`;
   $("kpi-solar").innerHTML = `${Math.round(Number(data.solar_factor || 0) * 100)}%<span class="kpi-unit"></span>`;
   $("kpi-solar-foot").textContent = Number(data.solar_factor || 0) > 0
-    ? "Bengaluru solar parks online" : "No solar generation";
+    ? "Tamil Nadu solar parks online" : "No solar generation";
   $("kpi-transformer").innerHTML = `${Number(data.transformer_loading_percent || 0).toFixed(1)}<span class="kpi-unit">%</span>`;
   $("kpi-transformer-foot").textContent = overloaded
     ? "33/12.66 kV transformer overloaded" : "33/12.66 kV substation";
@@ -682,7 +685,72 @@ async function findBestStation() {
 /* Event wiring & bootstrap                                            */
 /* ------------------------------------------------------------------ */
 
+function isOperatorAuthenticated() {
+  try {
+    return sessionStorage.getItem(OPERATOR_AUTH_KEY) === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
+function applyAuthUi() {
+  const authed = isOperatorAuthenticated();
+  $("tab-control").classList.toggle("hidden", !authed);
+  $("operator-only-controls").classList.toggle("hidden", !authed);
+  $("operator-login-btn").classList.toggle("hidden", authed);
+  $("operator-logout-btn").classList.toggle("hidden", !authed);
+  $("tab-driver").classList.toggle("driver-badge", !authed);
+  if (!authed && app.activeView === "control") {
+    switchView("driver");
+  }
+}
+
+function openOperatorModal() {
+  const modal = $("operator-modal");
+  $("operator-username").value = "";
+  $("operator-password").value = "";
+  $("operator-error").classList.add("hidden");
+  modal.classList.remove("hidden");
+  setTimeout(() => $("operator-username").focus(), 30);
+}
+
+function closeOperatorModal() {
+  $("operator-modal").classList.add("hidden");
+}
+
+function handleOperatorLogin(event) {
+  event.preventDefault();
+  const username = $("operator-username").value.trim();
+  const password = $("operator-password").value;
+  if (username !== OPERATOR_CREDENTIALS.username || password !== OPERATOR_CREDENTIALS.password) {
+    $("operator-error").classList.remove("hidden");
+    return;
+  }
+  try {
+    sessionStorage.setItem(OPERATOR_AUTH_KEY, "1");
+  } catch (_) {
+    // Session storage unavailable: authorize for this page load only.
+  }
+  closeOperatorModal();
+  applyAuthUi();
+  switchView("control");
+}
+
+function handleOperatorLogout() {
+  try {
+    sessionStorage.removeItem(OPERATOR_AUTH_KEY);
+  } catch (_) {
+    // Ignore storage errors.
+  }
+  applyAuthUi();
+  switchView("driver");
+}
+
 function switchView(view) {
+  if (view === "control" && !isOperatorAuthenticated()) {
+    openOperatorModal();
+    return;
+  }
   app.activeView = view;
   document.querySelectorAll(".view-tab").forEach((tab) => {
     tab.classList.toggle("active", tab.dataset.view === view);
@@ -697,6 +765,19 @@ function switchView(view) {
 function bindEvents() {
   document.querySelectorAll(".view-tab").forEach((tab) => {
     tab.addEventListener("click", () => switchView(tab.dataset.view));
+  });
+
+  $("operator-login-btn").addEventListener("click", openOperatorModal);
+  $("operator-logout-btn").addEventListener("click", handleOperatorLogout);
+  $("operator-modal-close").addEventListener("click", closeOperatorModal);
+  $("operator-modal").addEventListener("click", (event) => {
+    if (event.target === $("operator-modal")) closeOperatorModal();
+  });
+  $("operator-login-form").addEventListener("submit", handleOperatorLogin);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("operator-modal").classList.contains("hidden")) {
+      closeOperatorModal();
+    }
   });
 
   const slider = $("hour-slider");
@@ -724,6 +805,8 @@ async function bootstrap() {
   initMap();
   initCharts();
   bindEvents();
+  applyAuthUi();
+  switchView("driver");
   await loadState(app.hour);
   try {
     // Retrieve comparison metrics (and keep the checkbox in sync) without flipping mode.

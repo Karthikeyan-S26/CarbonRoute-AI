@@ -1,6 +1,6 @@
 """GCN + Parameter-Sharing PPO agent for carbon-aware EV routing and V2G scheduling.
 
-Connects to ``grid_env.py`` (IEEE 33-bus pandapower network, 14-node Bengaluru
+Connects to ``grid_env.py`` (IEEE 33-bus pandapower network, 14-node Tamil Nadu
 road graph, 5 EV charging stations, Indian ToD tariffs) and ``cef_carbon.py``
 (live Nodal Carbon Intensity from Carbon Emission Flow).
 

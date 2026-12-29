@@ -307,9 +307,9 @@ if __name__ == "__main__":
         "overload_events": 0, "v2g_sessions": 5, "total_trips": 60,
     }
     demo_stations = [
-        {"Name": "MG Road Ultra-Fast Hub", "Grid Bus": 2, "Live NCI (gCO2/kWh)": 276.4,
+        {"Name": "#1 Chennai Guindy Fast Hub", "Grid Bus": 2, "Live NCI (gCO2/kWh)": 276.4,
          f"Tariff ({RUPEE}/kWh)": 6.0, "Voltage (p.u.)": 0.996, "Queue": 3, "Status": "YELLOW"},
-        {"Name": "Indiranagar Solar Hub", "Grid Bus": 18, "Live NCI (gCO2/kWh)": 160.2,
+        {"Name": "#2 Coimbatore Gandhipuram Solar Hub", "Grid Bus": 18, "Live NCI (gCO2/kWh)": 160.2,
          f"Tariff ({RUPEE}/kWh)": 6.0, "Voltage (p.u.)": 1.0, "Queue": 1, "Status": "GREEN"},
     ]
     demo_comp = {

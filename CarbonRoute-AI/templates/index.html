@@ -27,15 +27,27 @@
       </div>
 
       <nav class="view-switcher" aria-label="Dashboard views">
-        <button type="button" class="view-tab active" data-view="control" id="tab-control">
+        <button type="button" class="view-tab hidden" data-view="control" id="tab-control">
           Control Room View
         </button>
-        <button type="button" class="view-tab" data-view="driver" id="tab-driver">
+        <button type="button" class="view-tab active driver-badge" data-view="driver" id="tab-driver">
           Driver View
         </button>
       </nav>
 
       <div class="header-controls">
+        <button type="button" class="btn btn-operator" id="operator-login-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="4" y="10" width="16" height="10" rx="2" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3" stroke-linecap="round" />
+          </svg>
+          Operator Login
+        </button>
+        <button type="button" class="btn btn-operator hidden" id="operator-logout-btn">
+          Logout
+        </button>
+
+        <div class="operator-only hidden" id="operator-only-controls">
         <div class="hour-control">
           <div class="hour-label-row">
             <label for="hour-slider">Simulation Hour</label>
@@ -61,6 +73,7 @@
           </svg>
           Export PDF Report
         </a>
+        </div>
       </div>
     </header>
 
@@ -68,7 +81,7 @@
 
     <main class="main-content">
       <!-- ==================== CONTROL ROOM VIEW ==================== -->
-      <section id="view-control" class="view-section">
+      <section id="view-control" class="view-section hidden">
         <div class="kpi-row">
           <article class="kpi-card">
             <div class="kpi-head"><span>Active Tariff</span><span class="kpi-icon">&#8377;</span></div>
@@ -96,8 +109,8 @@
           <div class="panel map-panel">
             <div class="panel-head">
               <div>
-                <h2>Bengaluru Smart Grid &amp; Road Network</h2>
-                <p>IEEE 33-bus CEF &middot; 14-node road graph &middot; 5 V2G charging hubs</p>
+                <h2>Tamil Nadu Smart Grid &amp; EV Corridor</h2>
+                <p>IEEE 33-bus CEF &middot; 14-node TN highway corridor &middot; 5 V2G charging hubs</p>
               </div>
               <div class="legend">
                 <span><i class="dot dot-green"></i>GREEN</span>
@@ -161,7 +174,7 @@
       </section>
 
       <!-- ==================== DRIVER VIEW ==================== -->
-      <section id="view-driver" class="view-section hidden">
+      <section id="view-driver" class="view-section">
         <div class="split-driver">
           <div class="panel driver-panel">
             <div class="panel-head compact">
@@ -217,7 +230,7 @@
               <div class="route-result-head">
                 <div>
                   <span class="result-eyebrow" id="result-mode-label">CARBONROUTE AI RECOMMENDATION</span>
-                  <h3 id="result-station">Indiranagar Solar Hub</h3>
+                  <h3 id="result-station">#2 Coimbatore Gandhipuram Solar Hub</h3>
                 </div>
                 <span id="result-status" class="pill pill-green">GREEN</span>
               </div>
@@ -262,6 +275,35 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status"></div>
+
+  <!-- Operator Login Modal (Grid Operator / Admin only) -->
+  <div id="operator-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="operator-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="modal-eyebrow">GRID OPERATOR ACCESS</span>
+          <h2 id="operator-modal-title">Operator Login</h2>
+        </div>
+        <button type="button" class="modal-close" id="operator-modal-close" aria-label="Close">&times;</button>
+      </div>
+      <form id="operator-login-form">
+        <div class="form-group modal-field">
+          <label for="operator-username">Username</label>
+          <input type="text" id="operator-username" autocomplete="username" placeholder="admin" required />
+        </div>
+        <div class="form-group modal-field">
+          <label for="operator-password">Password</label>
+          <input type="password" id="operator-password" autocomplete="current-password" placeholder="Enter password" required />
+        </div>
+        <div id="operator-error" class="modal-error hidden">Invalid credentials. Use the demo credentials below.</div>
+        <button type="submit" class="btn btn-primary modal-submit">Sign in to Control Room</button>
+      </form>
+      <div class="modal-hint">
+        <strong>Demo credentials (for review / viva):</strong><br />
+        Username <code>admin</code> &nbsp;&middot;&nbsp; Password <code>carbonroute2026</code>
+      </div>
+    </div>
+  </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
