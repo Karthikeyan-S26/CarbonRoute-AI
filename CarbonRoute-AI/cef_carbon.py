@@ -4,17 +4,27 @@ Uses the AC power-flow results in ``pandapower`` to trace carbon emitted at the
 coal slack bus (820 gCO2/kWh) and the two solar parks (45 gCO2/kWh) through the
 radial IEEE 33-bus feeder to each EV charging station. This yields a
 time-varying Nodal Carbon Intensity (NCI, gCO2/kWh) per station.
+
+For real-time India grid carbon intensity, the module tries (in order):
+1. Electricity Maps ``IN-SO`` if ``ELECTRICITY_MAPS_API_KEY`` is configured.
+2. The free public CSEP Electricity & Carbon Tracker (carbontracker.in / MERIT
+   India NLDC/RLDC SCADA data, 5-minute resolution) with CEA v22 emission
+   factors for the live generation mix.
+3. The simulated IEEE 33-bus CEF model as an offline fallback.
+
+Successful live readings are cached in memory for 10 minutes.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
 import time
 from collections import defaultdict
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
 import networkx as nx
 import requests
@@ -29,10 +39,34 @@ from grid_env import (
 
 ELECTRICITY_MAPS_URL = "https://api.electricitymap.org/v3/carbon-intensity/latest"
 LIVE_GRID_ZONE = "IN-SO"       # Electricity Maps zone: India Southern Grid (Tamil Nadu)
+FREE_GRID_ZONE = "IN-GRID"     # CSEP national India grid (MERIT India / NLDC)
 LIVE_CACHE_TTL_SECONDS = 600.0 # 10-minute cache for live API readings
 GREEN_NCI_LIMIT = 250.0       # gCO2/kWh
 YELLOW_NCI_LIMIT = 550.0      # gCO2/kWh
 API_TIMEOUT_SECONDS = 3.0
+CSEP_TIMEOUT_SECONDS = 5.0
+CSEP_TRACKER_URL = "https://carbontracker.in/"
+CSEP_API_URL = "https://32u36xakx6.execute-api.us-east-2.amazonaws.com/v4/get-merit-data"
+BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json",
+    "Referer": CSEP_TRACKER_URL,
+}
+IST = timezone(timedelta(hours=5, minutes=30))
+# CEA v22 weighted-average specific emission factors (gCO2/kWh).
+CEA_V22_FACTORS = {
+    "thermal_generation": 963.0,  # coal / thermal
+    "coal_generation": 963.0,
+    "gas_generation": 440.0,
+    "hydro_generation": 20.0,
+    "nuclear_generation": 20.0,
+    "renewable_generation": 0.0,  # solar + wind
+    "solar_generation": 0.0,
+    "wind_generation": 0.0,
+}
 FLOW_EPSILON_MW = 1e-7
 RUPEE = "\u20b9"
 
@@ -157,13 +191,106 @@ def _fallback_carbon_intensity(hour: Optional[int]) -> float:
     return SOLAR_EMISSION_FACTOR * solar_share + COAL_EMISSION_FACTOR * (1.0 - solar_share)
 
 
-def calculate_nodal_carbon_intensity(net, hour: Optional[int] = None) -> Dict[str, float]:
-    """Return live NCI (gCO2/kWh) for each of the 5 EV charging stations."""
+def calculate_nodal_carbon_intensity(
+    net,
+    hour: Optional[int] = None,
+    live_intensity: Optional[float] = None,
+) -> Dict[str, float]:
+    """Return NCI (gCO2/kWh) for each of the 5 EV charging stations.
+
+    When ``live_intensity`` is supplied (gCO2/kWh from Electricity Maps or the
+    free CSEP India tracker), the IEEE 33-bus CEF nodal intensities are scaled
+    proportionally around the live national/zone intensity so every station
+    reflects real-time grid conditions while preserving feeder-level variation.
+    """
     bus_intensities = calculate_all_bus_carbon_intensity(net, hour)
-    return {
-        station.name: round(bus_intensities.get(station.grid_bus, _fallback_carbon_intensity(hour)), 2)
+    values = {
+        station.name: float(bus_intensities.get(station.grid_bus, _fallback_carbon_intensity(hour)))
         for station in STATIONS
     }
+    if live_intensity is not None and live_intensity > 0 and values:
+        baseline_mean = sum(values.values()) / len(values)
+        if baseline_mean > FLOW_EPSILON_MW:
+            ratio = float(live_intensity) / baseline_mean
+            values = {
+                name: max(25.0, min(1000.0, value * ratio))
+                for name, value in values.items()
+            }
+    return {name: round(value, 2) for name, value in values.items()}
+
+
+def _parse_positive_float(value: Any) -> Optional[float]:
+    """Return a finite positive measurement, or None for missing/invalid data."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if 0 < number < 3000 else None
+
+
+def _csep_timestamp_to_iso(timestamp: Any) -> str:
+    """Normalise a CSEP IST timestamp (e.g. '2026-12-29 07:10:00') to ISO-8601."""
+    try:
+        parsed = datetime.strptime(str(timestamp).strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
+        return parsed.isoformat()
+    except ValueError:
+        return datetime.now(timezone.utc).isoformat()
+
+
+def _csep_intensity_from_mix(tv: Dict[str, Any], idx: int) -> Optional[float]:
+    """Compute gCO2/kWh from the live MW generation mix using CEA v22 factors."""
+    weighted = 0.0
+    total_mw = 0.0
+    for source, factor in CEA_V22_FACTORS.items():
+        series = tv.get(source)
+        if isinstance(series, (list, tuple)) and idx < len(series):
+            mw = _parse_positive_float(series[idx]) or 0.0
+            weighted += mw * factor
+            total_mw += mw
+    return (weighted / total_mw) if total_mw > 0 else None
+
+
+def _fetch_csep_live() -> Optional[Tuple[float, str]]:
+    """Fetch free near-real-time India grid carbon intensity from CSEP.
+
+    Uses the public JSON endpoint backing https://carbontracker.in/ (MERIT India
+    / NLDC SCADA 5-minute generation data). Prefers the tracker's published
+    ``g_co2_per_kwh`` series and falls back to computing it from the live
+    Coal/Thermal, Gas, Hydro, Nuclear and Renewable MW mix with CEA v22 factors.
+    """
+    now_ist = datetime.now(IST)
+    start_ist = (now_ist - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    params = {
+        "start_time": start_ist.strftime("%Y-%m-%d %H:%M:%S"),
+        "end_time": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+    for corrected in ("true", "false"):
+        try:
+            response = requests.get(
+                CSEP_API_URL,
+                params={**params, "corrected_values": corrected},
+                headers=BROWSER_HEADERS,
+                timeout=CSEP_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if isinstance(payload, str):
+                payload = json.loads(payload)
+            tv = (payload or {}).get("timeseries_values") or {}
+            timestamps = tv.get("timestamps") or []
+            g_series = tv.get("g_co2_per_kwh") or []
+            if not timestamps:
+                continue
+            for idx in range(len(timestamps) - 1, -1, -1):
+                value = _parse_positive_float(g_series[idx]) if idx < len(g_series) else None
+                if value is None:
+                    value = _csep_intensity_from_mix(tv, idx)
+                if value is not None:
+                    return round(value, 2), _csep_timestamp_to_iso(timestamps[idx])
+        except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
+            continue
+    return None
 
 
 def get_live_grid_status(
@@ -173,29 +300,29 @@ def get_live_grid_status(
 ) -> Dict[str, Any]:
     """Return live grid carbon intensity metadata for the dashboard.
 
-    Fetches ``IN-SO`` (India Southern Grid / Tamil Nadu) carbon intensity from
-    Electricity Maps when ``ELECTRICITY_MAPS_API_KEY`` (or ``EMAPS_API_KEY``) is
-    configured, caching successful responses for 10 minutes. Otherwise falls
-    back gracefully to the mean simulated CEF intensity across the five
-    charging stations.
+    Checks ``ELECTRICITY_MAPS_API_KEY`` (or ``EMAPS_API_KEY``) first for the
+    paid ``IN-SO`` feed; otherwise fetches free real-time India grid intensity
+    from the CSEP Electricity & Carbon Tracker. Successful live readings are
+    cached in memory for 10 minutes. If both live sources fail, cleanly falls
+    back to the IEEE 33-bus + CEF simulation.
 
-    Returns a dict with ``carbon_intensity``, ``carbon_source``
-    (``"LIVE_API"`` or ``"SIMULATED_CEF"``), ``live_grid_zone``, and
-    ``live_carbon_updated_at`` (ISO timestamp for live readings, ``None`` for
-    simulated fallback).
+    Returns ``carbon_intensity``, ``carbon_source`` (``"LIVE_API"``,
+    ``"LIVE_CSEP_INDIA"`` or ``"SIMULATED_CEF"``), ``live_grid_zone``, and
+    ``live_carbon_updated_at``.
     """
     now = time.time()
+    api_key = os.environ.get("ELECTRICITY_MAPS_API_KEY") or os.environ.get("EMAPS_API_KEY")
+    cache_key = "IN-SO" if api_key else "CSEP_INDIA"
     with _LIVE_CACHE_LOCK:
-        cached = _LIVE_CACHE.get(zone)
+        cached = _LIVE_CACHE.get(cache_key)
     if cached and (now - cached["fetched_at"]) < LIVE_CACHE_TTL_SECONDS:
         return {
             "carbon_intensity": cached["carbon_intensity"],
-            "carbon_source": "LIVE_API",
-            "live_grid_zone": zone,
+            "carbon_source": cached["source"],
+            "live_grid_zone": cached["display_zone"],
             "live_carbon_updated_at": cached["updated_at"],
         }
 
-    api_key = os.environ.get("ELECTRICITY_MAPS_API_KEY") or os.environ.get("EMAPS_API_KEY")
     if api_key:
         try:
             response = requests.get(
@@ -206,14 +333,16 @@ def get_live_grid_status(
             )
             response.raise_for_status()
             data = response.json()
-            intensity = data.get("carbonIntensity")
+            intensity = _parse_positive_float(data.get("carbonIntensity"))
             if intensity is not None:
-                live_intensity = round(float(intensity), 2)
+                live_intensity = round(intensity, 2)
                 updated_at = str(data.get("datetime") or datetime.now(timezone.utc).isoformat())
                 with _LIVE_CACHE_LOCK:
-                    _LIVE_CACHE[zone] = {
+                    _LIVE_CACHE[cache_key] = {
                         "fetched_at": now,
                         "carbon_intensity": live_intensity,
+                        "source": "LIVE_API",
+                        "display_zone": zone,
                         "updated_at": updated_at,
                     }
                 return {
@@ -223,8 +352,26 @@ def get_live_grid_status(
                     "live_carbon_updated_at": updated_at,
                 }
         except (requests.RequestException, ValueError, KeyError, TypeError):
-            # Offline / invalid response -> fall through to simulated CEF.
+            # Paid feed unavailable -> try free CSEP India feed, then simulation.
             pass
+
+    csep_reading = _fetch_csep_live()
+    if csep_reading is not None:
+        live_intensity, updated_at = csep_reading
+        with _LIVE_CACHE_LOCK:
+            _LIVE_CACHE[cache_key] = {
+                "fetched_at": now,
+                "carbon_intensity": live_intensity,
+                "source": "LIVE_CSEP_INDIA",
+                "display_zone": FREE_GRID_ZONE,
+                "updated_at": updated_at,
+            }
+        return {
+            "carbon_intensity": live_intensity,
+            "carbon_source": "LIVE_CSEP_INDIA",
+            "live_grid_zone": FREE_GRID_ZONE,
+            "live_carbon_updated_at": updated_at,
+        }
 
     if net is None or not hasattr(net, "res_bus") or net.res_bus.empty:
         env = GridEnv()
@@ -235,7 +382,7 @@ def get_live_grid_status(
     return {
         "carbon_intensity": simulated,
         "carbon_source": "SIMULATED_CEF",
-        "live_grid_zone": zone,
+        "live_grid_zone": FREE_GRID_ZONE,
         "live_carbon_updated_at": None,
     }
 

@@ -814,17 +814,21 @@ function renderHeaderAndKpis(data) {
     ? "33/12.66 kV transformer overloaded" : "33/12.66 kV substation";
   $("kpi-nci").innerHTML = `${Number(data.avg_nci || 0).toFixed(0)}<span class="kpi-unit">gCO2/kWh</span>`;
   $("kpi-nci-foot").textContent = (data.overload_alerts || []).length
-    ? `${(data.overload_alerts || []).length} overload alert(s)` : "CEF live tracing";
+    ? `${(data.overload_alerts || []).length} overload alert(s)`
+    : (data.carbon_source && data.carbon_source !== "SIMULATED_CEF"
+      ? "Live India grid + CEF tracing" : "CEF live tracing");
   renderCarbonSource(data);
 }
 
 function renderCarbonSource(data) {
-  const isLive = data.carbon_source === "LIVE_API";
-  const zone = data.live_grid_zone || "IN-SO";
-  const text = isLive ? `\u25cf LIVE \u00b7 ${zone}` : "\u25cf SIMULATED CEF";
+  const isLive = data.carbon_source === "LIVE_API" || data.carbon_source === "LIVE_CSEP_INDIA";
+  const text = isLive ? "\u25cf LIVE \u00b7 IN-GRID" : "\u25cf SIMULATED CEF";
+  const sourceLabel = data.carbon_source === "LIVE_CSEP_INDIA"
+    ? "CSEP Electricity & Carbon Tracker (free live India grid)"
+    : `Electricity Maps ${data.live_grid_zone || "IN-SO"}`;
   const title = isLive
-    ? `Live Electricity Maps CO2 for ${zone}${data.live_carbon_updated_at ? " at " + data.live_carbon_updated_at : ""} (${data.live_carbon_intensity || 0} gCO2/kWh)`
-    : "Simulated CEF fallback \u2014 set ELECTRICITY_MAPS_API_KEY for live CO2 data";
+    ? `${sourceLabel}${data.live_carbon_updated_at ? " \u00b7 updated " + data.live_carbon_updated_at : ""} (${data.live_carbon_intensity || 0} gCO2/kWh)`
+    : "Simulated IEEE 33-bus CEF fallback \u2014 live India grid feed unavailable";
   ["carbon-source-badge", "driver-carbon-pill"].forEach((id) => {
     const badge = $(id);
     if (!badge) return;

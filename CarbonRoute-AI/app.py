@@ -59,7 +59,7 @@ _state: Dict[str, Any] = {
     "live_grid": {
         "carbon_intensity": 0.0,
         "carbon_source": "SIMULATED_CEF",
-        "live_grid_zone": cef_carbon.LIVE_GRID_ZONE,
+        "live_grid_zone": cef_carbon.FREE_GRID_ZONE,
         "live_carbon_updated_at": None,
     },
 }
@@ -91,9 +91,16 @@ def _sync_grid(hour: int) -> Dict[str, Any]:
     with _LOCK:
         grid = _get_grid()
         result = grid.step_simulation(hour, _state["station_loads_kw"])
-        nci = calculate_nodal_carbon_intensity(grid.net, hour)
         live_grid = cef_carbon.get_live_grid_status(
             zone=cef_carbon.LIVE_GRID_ZONE, net=grid.net, hour=hour
+        )
+        live_intensity = (
+            live_grid["carbon_intensity"]
+            if live_grid["carbon_source"] in ("LIVE_API", "LIVE_CSEP_INDIA")
+            else None
+        )
+        nci = calculate_nodal_carbon_intensity(
+            grid.net, hour, live_intensity=live_intensity
         )
 
         _state["hour"] = hour
