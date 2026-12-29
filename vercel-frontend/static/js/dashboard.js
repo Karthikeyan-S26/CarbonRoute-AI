@@ -5,8 +5,8 @@
 const API_BASE = "https://carbonroute-ai-backend.onrender.com"; // <-- set to your HF Space URL after backend deployment
 
 const STATUS_COLORS = {
-  GREEN: "#22c55e",
-  YELLOW: "#f59e0b",
+  GREEN: "#10b981",
+  YELLOW: "#f97316",
   RED: "#ef4444",
 };
 
@@ -130,20 +130,21 @@ function renderRoadGraph(data) {
     const b = nodeById[edge.target];
     if (!a || !b) return;
     L.polyline([[a.lat, a.lon], [b.lat, b.lon]], {
-      color: "#38bdf8",
-      weight: 2,
-      opacity: 0.32,
+      color: "#64748b",
+      weight: 1.5,
+      opacity: 0.55,
+      dashArray: "4 4",
       interactive: false,
     }).addTo(app.roadLayer);
   });
 
   (data.road_nodes || []).forEach((node) => {
     L.circleMarker([node.lat, node.lon], {
-      radius: 4,
-      color: "#7dd3fc",
+      radius: 3.5,
+      color: "#64748b",
       weight: 1.5,
-      fillColor: "#0f172a",
-      fillOpacity: 0.95,
+      fillColor: "#ffffff",
+      fillOpacity: 1,
     })
       .bindTooltip(`${escapeHtml(node.id)} \u2014 ${escapeHtml(node.name)}`, { direction: "top" })
       .addTo(app.roadLayer);
@@ -151,7 +152,7 @@ function renderRoadGraph(data) {
 
   if (data.road_nodes && data.road_nodes.length) {
     const bounds = L.latLngBounds(data.road_nodes.map((n) => [n.lat, n.lon]));
-    app.map.fitBounds(bounds.pad(0.22), { animate: false });
+    app.map.fitBounds(bounds.pad(0.08), { padding: [50, 50], maxZoom: 15, animate: false });
   }
 }
 
@@ -183,9 +184,9 @@ function stationIcon(station) {
              <span class="station-core">&#9889;</span>
              <span class="station-queue">${escapeHtml(station.queue)}</span>
            </div>`,
-    iconSize: [34, 34],
-    iconAnchor: [17, 17],
-    popupAnchor: [0, -18],
+    iconSize: [36, 36],
+    iconAnchor: [18, 18],
+    popupAnchor: [0, -20],
   });
 }
 
@@ -194,13 +195,18 @@ function renderStations(data) {
   app.stationLayer.clearLayers();
   app.stationMarkers = {};
 
-  data.stations.forEach((station) => {
+  data.stations.forEach((station, idx) => {
     const marker = L.marker([station.lat, station.lon], {
       icon: stationIcon(station),
       zIndexOffset: 400,
     })
       .bindPopup(stationPopupHtml(station))
-      .bindTooltip(`${escapeHtml(station.name)} \u00b7 ${escapeHtml(station.status)}`, { direction: "top" })
+      .bindTooltip(`<span class="station-index">#${idx + 1}</span>${escapeHtml(station.name)}`, {
+        permanent: true,
+        direction: "top",
+        offset: [0, -18],
+        className: "station-label",
+      })
       .addTo(app.stationLayer);
     app.stationMarkers[station.name] = marker;
   });
@@ -226,23 +232,22 @@ function drawRoute(result) {
   clearRoute();
   if (!result || !Array.isArray(result.route) || result.route.length < 2) return;
 
-  // Glowing recommended route line.
+  // White casing underneath + bold emerald green recommended route line.
   L.polyline(result.route, {
-    color: "#22d3ee",
-    weight: 13,
-    opacity: 0.22,
+    color: "#ffffff",
+    weight: 11,
+    opacity: 0.95,
     lineCap: "round",
     lineJoin: "round",
     interactive: false,
   }).addTo(app.routeLayer);
 
   L.polyline(result.route, {
-    color: "#34d399",
-    weight: 5,
-    opacity: 0.98,
+    color: "#10b981",
+    weight: 6,
+    opacity: 1,
     lineCap: "round",
     lineJoin: "round",
-    dashArray: "1 0",
   })
     .bindPopup(`<div class="popup-title">Recommended Route</div>
       <div class="popup-grid">
@@ -255,25 +260,25 @@ function drawRoute(result) {
   const start = result.route[0];
   L.circleMarker(start, {
     radius: 8,
-    color: "#f8fafc",
-    weight: 2.5,
-    fillColor: "#22d3ee",
-    fillOpacity: 0.9,
+    color: "#ffffff",
+    weight: 3,
+    fillColor: "#10b981",
+    fillOpacity: 1,
   })
     .bindTooltip("EV Start", { direction: "top" })
     .addTo(app.routeLayer);
 
   const end = result.route[result.route.length - 1];
   L.circleMarker(end, {
-    radius: 14,
-    color: "#34d399",
+    radius: 15,
+    color: "#10b981",
     weight: 2,
-    fillColor: "#34d399",
-    fillOpacity: 0.15,
+    fillColor: "#10b981",
+    fillOpacity: 0.18,
     interactive: false,
   }).addTo(app.routeLayer);
 
-  app.map.fitBounds(L.latLngBounds(result.route).pad(0.28), { animate: true, maxZoom: 15 });
+  app.map.fitBounds(L.latLngBounds(result.route).pad(0.18), { padding: [50, 50], animate: true, maxZoom: 15 });
   if (app.stationMarkers[result.station_name]) {
     setTimeout(() => app.stationMarkers[result.station_name].openPopup(), 350);
   }
@@ -285,17 +290,17 @@ function drawRoute(result) {
 
 function chartDefaults() {
   if (typeof Chart === "undefined") return;
-  Chart.defaults.color = "#93a4bb";
+  Chart.defaults.color = "#334155";
   Chart.defaults.font.family = 'Inter, "Segoe UI", system-ui, sans-serif';
   Chart.defaults.font.size = 11;
 }
 
 function todBarColors(curve, hour) {
   return (curve || []).map((item) => {
-    if (item.hour === hour) return "#34d399";
-    if (item.period === "COAL_PEAK") return "rgba(239, 68, 68, 0.55)";
-    if (item.period === "SOLAR_PEAK") return "rgba(34, 197, 94, 0.55)";
-    return "rgba(56, 189, 248, 0.45)";
+    if (item.hour === hour) return "#f97316";
+    if (item.period === "COAL_PEAK") return "rgba(239, 68, 68, 0.65)";
+    if (item.period === "SOLAR_PEAK") return "rgba(16, 185, 129, 0.78)";
+    return "rgba(16, 185, 129, 0.48)";
   });
 }
 
@@ -328,12 +333,12 @@ function initCharts() {
           type: "line",
           label: "Solar Factor (%)",
           data: curve.map((c) => Math.round(c.solar_factor * 100)),
-          borderColor: "#facc15",
-          backgroundColor: "rgba(250, 204, 21, 0.12)",
-          borderWidth: 2,
+          borderColor: "#f97316",
+          backgroundColor: "rgba(249, 115, 22, 0.12)",
+          borderWidth: 2.5,
           tension: 0.35,
           fill: true,
-          pointBackgroundColor: "#facc15",
+          pointBackgroundColor: "#f97316",
           pointRadius: solarPointRadii(curve, app.hour),
           pointHoverRadius: 5,
           yAxisID: "y1",
@@ -348,30 +353,32 @@ function initCharts() {
       plugins: {
         legend: { labels: { boxWidth: 10, usePointStyle: true, padding: 12 } },
         tooltip: {
-          backgroundColor: "rgba(10, 17, 28, 0.95)",
-          borderColor: "rgba(148, 163, 184, 0.3)",
+          backgroundColor: "#ffffff",
+          titleColor: "#0f172a",
+          bodyColor: "#334155",
+          borderColor: "#e2e8f0",
           borderWidth: 1,
         },
       },
       scales: {
         x: {
-          ticks: { maxTicksLimit: 8, color: "#64748b" },
+          ticks: { maxTicksLimit: 8, color: "#334155" },
           grid: { display: false },
         },
         y: {
           position: "left",
           beginAtZero: true,
           suggestedMax: 16,
-          title: { display: true, text: "\u20b9/kWh", color: "#38bdf8", font: { size: 10 } },
-          ticks: { stepSize: 4 },
-          grid: { color: "rgba(148, 163, 184, 0.10)" },
+          title: { display: true, text: "\u20b9/kWh", color: "#059669", font: { size: 10 } },
+          ticks: { stepSize: 4, color: "#334155" },
+          grid: { color: "#e2e8f0" },
         },
         y1: {
           position: "right",
           beginAtZero: true,
           max: 100,
-          title: { display: true, text: "Solar %", color: "#facc15", font: { size: 10 } },
-          ticks: { stepSize: 25 },
+          title: { display: true, text: "Solar %", color: "#f97316", font: { size: 10 } },
+          ticks: { stepSize: 25, color: "#334155" },
           grid: { drawOnChartArea: false },
         },
       },
@@ -387,14 +394,14 @@ function initCharts() {
         {
           label: "CO2 (kg)",
           data: [0, 0],
-          backgroundColor: ["rgba(239, 68, 68, 0.6)", "rgba(34, 197, 94, 0.75)"],
+          backgroundColor: ["rgba(249, 115, 22, 0.65)", "rgba(16, 185, 129, 0.70)"],
           borderRadius: 5,
           yAxisID: "y",
         },
         {
           label: "Cost (\u20b9)",
           data: [0, 0],
-          backgroundColor: ["rgba(148, 163, 184, 0.45)", "rgba(34, 211, 238, 0.75)"],
+          backgroundColor: ["#f97316", "#10b981"],
           borderRadius: 5,
           yAxisID: "y1",
         },
@@ -406,8 +413,10 @@ function initCharts() {
       plugins: {
         legend: { labels: { boxWidth: 10, usePointStyle: true, padding: 12 } },
         tooltip: {
-          backgroundColor: "rgba(10, 17, 28, 0.95)",
-          borderColor: "rgba(148, 163, 184, 0.3)",
+          backgroundColor: "#ffffff",
+          titleColor: "#0f172a",
+          bodyColor: "#334155",
+          borderColor: "#e2e8f0",
           borderWidth: 1,
           callbacks: {
             label: (ctx) => ctx.dataset.yAxisID === "y1"
@@ -417,17 +426,19 @@ function initCharts() {
         },
       },
       scales: {
-        x: { ticks: { color: "#cbd5e1", font: { size: 10 } }, grid: { display: false } },
+        x: { ticks: { color: "#334155", font: { size: 10 } }, grid: { display: false } },
         y: {
           position: "left",
           beginAtZero: true,
-          title: { display: true, text: "CO2 (kg)", color: "#86efac", font: { size: 10 } },
-          grid: { color: "rgba(148, 163, 184, 0.10)" },
+          title: { display: true, text: "CO2 (kg)", color: "#059669", font: { size: 10 } },
+          ticks: { color: "#334155" },
+          grid: { color: "#e2e8f0" },
         },
         y1: {
           position: "right",
           beginAtZero: true,
-          title: { display: true, text: "Cost (\u20b9)", color: "#22d3ee", font: { size: 10 } },
+          title: { display: true, text: "Cost (\u20b9)", color: "#f97316", font: { size: 10 } },
+          ticks: { color: "#334155" },
           grid: { drawOnChartArea: false },
         },
       },
