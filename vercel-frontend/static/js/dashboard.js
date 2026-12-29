@@ -2,7 +2,7 @@
 /* CarbonRoute-AI — Smart Grid Command Center dashboard (Vanilla JS + Leaflet + Chart.js) */
 
 // Switch this to your Hugging Face Spaces URL when deploying the frontend to Vercel.
-const API_BASE = ""; // <-- set to your HF Space URL after backend deployment
+const API_BASE = "https://carbonroute-ai-backend.onrender.com"; // <-- set to your HF Space URL after backend deployment
 
 const STATUS_COLORS = {
   GREEN: "#22c55e",
