@@ -65,6 +65,20 @@ function stripStationPrefix(name) {
   return String(name || "").replace(/^#\d+\s*/, "");
 }
 
+function compactStationName(name) {
+  const clean = stripStationPrefix(name).trim();
+  if (!clean) return "Station";
+  return clean.split(/\s+/)[0];
+}
+
+const STATION_LABEL_LAYOUT = [
+  { direction: "top", offset: [10, -20] },    // #1 Chennai
+  { direction: "left", offset: [-14, 0] },    // #2 Coimbatore
+  { direction: "right", offset: [14, -4] },   // #3 Trichy
+  { direction: "bottom", offset: [0, 14] },   // #4 Madurai
+  { direction: "top", offset: [-10, -20] },   // #5 Salem
+];
+
 function haversineKm(lat1, lon1, lat2, lon2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
@@ -133,6 +147,7 @@ function initMap() {
     maxZoom: 17,
     zoomControl: true,
     preferCanvas: true,
+    closePopupOnClick: true,
   });
 
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -146,7 +161,11 @@ function initMap() {
   app.userLayer = L.layerGroup().addTo(app.map);
   app.destLayer = L.layerGroup().addTo(app.map);
 
-  app.map.on("click", (event) => handleMapClick(event.latlng));
+  app.map.on("click", (event) => {
+    if (event && event.originalEvent && event.originalEvent._stationCardAction) return;
+    app.map.closePopup();
+    handleMapClick(event.latlng);
+  });
 }
 
 function renderRoadGraph(data) {
@@ -232,10 +251,10 @@ function renderStations(data) {
       zIndexOffset: 400,
     })
       .bindPopup(stationPopupHtml(station))
-      .bindTooltip(`<span class="station-index">#${idx + 1}</span>${escapeHtml(stripStationPrefix(station.name))}`, {
+      .bindTooltip(`<span class="station-index">#${idx + 1}</span>${escapeHtml(compactStationName(station.name))}`, {
         permanent: true,
-        direction: "top",
-        offset: [0, -18],
+        direction: (STATION_LABEL_LAYOUT[idx] || STATION_LABEL_LAYOUT[0]).direction,
+        offset: (STATION_LABEL_LAYOUT[idx] || STATION_LABEL_LAYOUT[0]).offset,
         className: "station-label",
       })
       .addTo(app.stationLayer);
@@ -245,6 +264,7 @@ function renderStations(data) {
 
 function moveMapToView(view) {
   if (!app.map || !app.mapDiv) return;
+  app.map.closePopup();
   const slot = $(view === "driver" ? "map-slot-driver" : "map-slot-control");
   if (!slot) return;
   if (app.mapDiv.parentNode !== slot) slot.appendChild(app.mapDiv);
@@ -864,6 +884,69 @@ function renderStationTable(data) {
   });
 }
 
+function focusStationOnMap(stationName, zoom) {
+  const marker = app.stationMarkers[stationName];
+  if (!marker || !app.map) return false;
+  app.map.closePopup();
+  app.map.setView(marker.getLatLng(), zoom || 12);
+  setTimeout(() => marker.openPopup(), 180);
+  return true;
+}
+
+function renderStationDirectory(data) {
+  const stations = data.stations || [];
+  const container = $("station-directory");
+  if (!container) return;
+  const count = $("station-directory-count");
+  if (count) count.textContent = `${stations.length} stations`;
+  container.innerHTML = stations.map((s) => `
+    <article class="station-dir-card" data-station="${escapeHtml(s.name)}">
+      <div class="station-dir-top">
+        <h3 class="station-dir-name">${escapeHtml(s.name)}</h3>
+        ${statusPill(s.status)}
+      </div>
+      <p class="station-dir-meta">Grid Bus ${escapeHtml(s.grid_bus)} \u00b7 ${escapeHtml(s.road_node || "")}</p>
+      <div class="station-dir-metrics">
+        <div class="station-dir-metric"><span>Live CO2</span><strong>${Number(s.nci || 0).toFixed(1)} gCO2/kWh</strong></div>
+        <div class="station-dir-metric"><span>Tariff</span><strong>${rupee(s.tariff_inr)} / kWh</strong></div>
+        <div class="station-dir-metric"><span>Queue</span><strong>${escapeHtml(s.queue)} EVs</strong></div>
+        <div class="station-dir-metric"><span>Est. Wait</span><strong>${Number(s.wait_min || 0).toFixed(1)} min</strong></div>
+        <div class="station-dir-metric"><span>Capacity</span><strong>${Number(s.capacity_kw || 0).toFixed(0)} kW</strong></div>
+        <div class="station-dir-metric"><span>Voltage</span><strong>${Number(s.voltage_pu || 0).toFixed(3)} p.u.</strong></div>
+      </div>
+      <div class="station-dir-actions">
+        <button type="button" class="btn-dir" data-action="show" data-station="${escapeHtml(s.name)}">Show on Map</button>
+        <button type="button" class="btn-dir btn-dir-primary" data-action="dest" data-idx="${escapeHtml(s.id)}">Set Destination</button>
+      </div>
+    </article>`).join("");
+
+  container.querySelectorAll("[data-action]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (event.originalEvent) event.originalEvent._stationCardAction = true;
+      const stationName = button.dataset.station;
+      const action = button.dataset.action;
+      if (action === "show") {
+        if (app.activeView !== "driver") switchView("driver");
+        focusStationOnMap(stationName, 12);
+        return;
+      }
+      if (action === "dest") {
+        const station = (app.stations || [])[Number(button.dataset.idx)];
+        if (!station) return;
+        setPlace("dest", {
+          name: stripStationPrefix(station.name),
+          lat: station.lat,
+          lon: station.lon,
+        });
+        showToast(`Destination set: ${stripStationPrefix(station.name)}`);
+        if (app.activeView !== "driver") switchView("driver");
+        focusStationOnMap(station.name, 11);
+      }
+    });
+  });
+}
+
 function renderDriverHelpers(data) {
   app.roadNodes = data.road_nodes || [];
   app.stations = data.stations || [];
@@ -899,6 +982,7 @@ function applyData(data) {
   renderHeaderAndKpis(data);
   renderStationTable(data);
   renderDriverHelpers(data);
+  renderStationDirectory(data);
   renderRoadGraph(data);
   renderStations(data);
   if (!app.todChart || !app.compChart) initCharts();

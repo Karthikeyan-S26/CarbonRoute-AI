@@ -198,7 +198,7 @@
                 </div>
                 <div class="gm-inputs">
                   <div class="gm-field">
-                    <input type="text" id="start-input" placeholder="Choose starting point, or click map" autocomplete="off" />
+                    <input type="text" id="start-input" placeholder="Choose starting point" autocomplete="off" />
                     <button type="button" class="gm-clear hidden" id="start-clear" aria-label="Clear starting point">&times;</button>
                   </div>
                   <div class="gm-divider"></div>
@@ -304,6 +304,17 @@
             </div>
             <div id="map-slot-driver" class="map-slot"></div>
           </div>
+        </div>
+
+        <div class="panel station-directory-panel">
+          <div class="panel-head">
+            <div>
+              <h2>All EV Charging Stations (Tamil Nadu)</h2>
+              <p>Live status, CO&#8322;, price, queue and wait time for every hub</p>
+            </div>
+            <span class="table-count" id="station-directory-count">5 stations</span>
+          </div>
+          <div id="station-directory" class="station-directory"></div>
         </div>
       </section>
     </main>

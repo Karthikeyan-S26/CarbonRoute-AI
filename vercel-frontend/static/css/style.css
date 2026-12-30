@@ -383,6 +383,10 @@ input:focus-visible + .mode-track, input:focus-visible + .switch-track {
 }
 .station-label::before { display: none !important; }
 .station-label .station-index { color: var(--green-dark); margin-right: 4px; }
+.leaflet-tooltip-left.station-label { margin-left: -8px; }
+.leaflet-tooltip-right.station-label { margin-left: 8px; }
+.leaflet-tooltip-top.station-label { margin-top: -8px; }
+.leaflet-tooltip-bottom.station-label { margin-top: 8px; }
 
 /* Station markers */
 .station-icon-wrapper { background: transparent; border: 0; }
@@ -1022,6 +1026,90 @@ select:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(16, 185, 1
 }
 .map-pick-active #map { cursor: crosshair; }
 
+
+/* Driver View station directory */
+.station-directory-panel { margin-top: 16px; }
+.station-directory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  padding: 16px;
+}
+.station-dir-card {
+  padding: 14px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.station-dir-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.station-dir-name {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.3;
+}
+.station-dir-meta {
+  margin: 0 0 12px;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.station-dir-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.station-dir-metric {
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+}
+.station-dir-metric span {
+  display: block;
+  font-size: 0.62rem;
+  color: var(--muted);
+}
+.station-dir-metric strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.78rem;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.station-dir-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.btn-dir {
+  flex: 1;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--text);
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn-dir:hover { background: #f8fafc; border-color: #94a3b8; }
+.btn-dir-primary {
+  color: var(--green-dark);
+  background: var(--green-tint);
+  border-color: #a7f3d0;
+}
+.btn-dir-primary:hover { background: #d1fae5; border-color: var(--green); }
+.station-label { white-space: nowrap; }
 /* ------------------------------ Responsive ------------------------------ */
 @media (max-width: 1180px) {
   .split-control { grid-template-columns: 1fr; }
