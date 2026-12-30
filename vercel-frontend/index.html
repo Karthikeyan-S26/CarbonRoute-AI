@@ -237,6 +237,7 @@
                 </div>
                 <input type="range" id="soc-slider" min="10" max="90" step="1" value="30" />
                 <div class="hour-ticks"><span>10%</span><span>50%</span><span>90%</span></div>
+                <div class="range-estimate" id="range-estimate">Estimated Range: ~90 km (at 30%)</div>
               </div>
 
               <div class="simple-field">
@@ -267,6 +268,9 @@
               </svg>
               Find Best Charging Station
             </button>
+
+            <div id="route-options" class="route-options hidden" aria-label="Route options"></div>
+            <div id="battery-warning" class="battery-warning hidden" role="alert"></div>
 
             <div id="route-result" class="route-result hidden">
               <div class="route-result-head">

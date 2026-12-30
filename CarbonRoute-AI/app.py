@@ -37,6 +37,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 RUPEE = "\u20b9"
 MINUTES_PER_QUEUED_EV = 6.0
 BATTERY_KWH = 60.0
+VEHICLE_RANGE_KM_PER_PERCENT = {"car": 3.0, "bike": 1.0, "auto": 1.2}
 MINUTES_PER_KM = agent_ppo.MINUTES_PER_KM
 TN_BBOX = (8.0, 76.2, 13.6, 80.4)  # south, west, north, east (Tamil Nadu)
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
@@ -583,6 +584,11 @@ def api_route():
     if driver_mode not in ("urgent", "budget", "eco"):
         return jsonify({"error": "driver_mode must be 'urgent', 'budget', or 'eco'"}), 400
     is_emergency = bool(data.get("is_emergency", False))
+    vehicle_type = str(data.get("vehicle_type", "car")).lower()
+    if vehicle_type not in VEHICLE_RANGE_KM_PER_PERCENT:
+        vehicle_type = "car"
+    km_per_percent = VEHICLE_RANGE_KM_PER_PERCENT[vehicle_type]
+    estimated_range_km = round(soc * 100.0 * km_per_percent, 2)
     try:
         hour = int(data.get("hour", _state["hour"])) % 24
     except (TypeError, ValueError):
@@ -676,10 +682,49 @@ def api_route():
         is_emergency=is_emergency,
     )
 
+    trip_distance_km = (
+        nx.shortest_path_length(graph, start_node, dest_node, weight="distance_km")
+        if dest_node is not None
+        else float(selected["distance_km"])
+    )
+    battery_too_low = trip_distance_km > estimated_range_km
+    battery_warning = None
+    must_charge_station = None
+    if battery_too_low:
+        # Nearest reachable charging hub from the start node (shortest road distance).
+        reachable = sorted(
+            (
+                (
+                    nx.shortest_path_length(graph, start_node, station.road_node, weight="distance_km"),
+                    idx,
+                    station,
+                )
+                for idx, station in enumerate(STATIONS)
+            ),
+            key=lambda item: item[0],
+        )
+        _, charge_idx, charge_station = reachable[0]
+        charge_route = _route_metrics(start_node, charge_idx, 2, soc, driver_mode, is_emergency)
+        must_charge_station = {
+            **charge_route,
+            "stop_label": "Stop 1 (Must Charge First)",
+            "reachable_km": round(float(charge_route["distance_km"]), 2),
+        }
+        battery_warning = (
+            f"Battery too low for direct trip (Need ~{trip_distance_km:.0f} km, "
+            f"You have ~{estimated_range_km:.0f} km)"
+        )
+
     response: Dict[str, Any] = {
         "trip_id": trip_id,
         "mode": mode,
         "start_node": start_node,
+        "vehicle_type": vehicle_type,
+        "soc_percent": round(soc * 100.0, 1),
+        "estimated_range_km": estimated_range_km,
+        "battery_too_low": battery_too_low,
+        "battery_warning": battery_warning,
+        "must_charge_station": must_charge_station,
         "route_result": selected,
         "baseline_nearest": baseline,
         "savings_vs_baseline": savings,

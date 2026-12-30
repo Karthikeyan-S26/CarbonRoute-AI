@@ -20,6 +20,10 @@ const BENCHMARK_COMPARISON = {
 const OPERATOR_AUTH_KEY = "carbonroute_operator_auth";
 const OPERATOR_CREDENTIALS = { username: "admin", password: "carbonroute2026" };
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
+const OSRM_URL = "https://router.project-osrm.org/route/v1/driving";
+const RANGE_KM_PER_PERCENT = { car: 3.0, bike: 1.0, auto: 1.2 };
+const DEFAULT_RANGE_PER_PERCENT = 3.0;
 
 const app = {
   hour: 12,
@@ -93,6 +97,111 @@ function haversineKm(lat1, lon1, lat2, lon2) {
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 6371.0 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
+function selectedVehicle() {
+  const active = document.querySelector(".vehicle-pill.active");
+  return (active && active.dataset.vehicle) || "car";
+}
+
+function rangePerPercent(vehicle) {
+  return RANGE_KM_PER_PERCENT[vehicle] || DEFAULT_RANGE_PER_PERCENT;
+}
+
+function estimatedRangeKm(socPercent, vehicle) {
+  const soc = Math.max(0, Number(socPercent) || 0);
+  return soc * rangePerPercent(vehicle || selectedVehicle());
+}
+
+function updateRangeEstimate() {
+  const soc = Number(($("soc-slider") && $("soc-slider").value) || 0);
+  const vehicle = selectedVehicle();
+  const km = estimatedRangeKm(soc, vehicle);
+  const el = $("range-estimate");
+  if (el) el.textContent = `Estimated Range: ~${km.toFixed(0)} km (at ${soc}%)`;
+  return km;
+}
+
+function formatCoord(lat, lon) {
+  return `${Number(lat).toFixed(2)}, ${Number(lon).toFixed(2)}`;
+}
+
+function cleanPlaceName(name) {
+  const text = String(name == null ? "" : name).trim();
+  if (!text || text.toLowerCase() === "undefined" || text.toLowerCase() === "null") return "";
+  return text;
+}
+
+function friendlyPlaceName(place, fallbackPrefix) {
+  const name = cleanPlaceName(place && place.name);
+  if (name) return name;
+  if (place && Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lon))) {
+    return `${fallbackPrefix || "Selected Map Point"} (${formatCoord(place.lat, place.lon)})`;
+  }
+  return fallbackPrefix || "Selected location";
+}
+
+const TN_CITY_POINTS = [
+  { name: "Karur", lat: 10.9639, lon: 78.0826 },
+  { name: "Chennai", lat: 13.0827, lon: 80.2707 },
+  { name: "Coimbatore", lat: 11.0168, lon: 76.9558 },
+  { name: "Salem", lat: 11.6643, lon: 78.1460 },
+  { name: "Madurai", lat: 9.9252, lon: 78.1198 },
+  { name: "Trichy", lat: 10.7905, lon: 78.7047 },
+  { name: "Vellore", lat: 12.9165, lon: 79.1325 },
+  { name: "Erode", lat: 11.3410, lon: 77.7172 },
+  { name: "Tiruppur", lat: 11.1085, lon: 77.3411 },
+  { name: "Hosur", lat: 12.7409, lon: 77.8253 },
+  { name: "Krishnagiri", lat: 12.5180, lon: 78.2140 },
+  { name: "Namakkal", lat: 11.2189, lon: 78.1677 },
+  { name: "Thanjavur", lat: 10.7870, lon: 79.1378 },
+  { name: "Dindigul", lat: 10.3673, lon: 77.9803 },
+  { name: "Kanchipuram", lat: 12.8342, lon: 79.7036 },
+  { name: "Villupuram", lat: 11.9404, lon: 79.4861 },
+  { name: "Tirunelveli", lat: 8.7139, lon: 77.7567 },
+];
+
+function nearestTnCityName(lat, lon) {
+  let best = null;
+  let bestKm = Infinity;
+  for (const city of TN_CITY_POINTS) {
+    const km = haversineKm(lat, lon, city.lat, city.lon);
+    if (km < bestKm) { bestKm = km; best = city; }
+  }
+  return best && bestKm <= 45 ? `Near ${best.name} (TN)` : null;
+}
+
+function mapClickPlaceName(lat, lon) {
+  return nearestTnCityName(lat, lon) || `Selected Map Point (${formatCoord(lat, lon)})`;
+}
+
+async function reverseGeocodeMapPoint(target, lat, lon, placeToken) {
+  try {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
+    const res = await fetch(
+      `${NOMINATIM_REVERSE_URL}?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=16&addressdetails=1`,
+      { signal: controller ? controller.signal : undefined, headers: { Accept: "application/json" } }
+    );
+    if (timer) clearTimeout(timer);
+    if (!res.ok) return;
+    const data = await res.json();
+    const addr = data && data.address ? data.address : {};
+    const road = cleanPlaceName(addr.road || addr.pedestrian || addr.footway || addr.highway);
+    const town = cleanPlaceName(addr.town || addr.city || addr.village || addr.suburb || addr.county);
+    const label = road && town ? `${road}, ${town}` : (road || town || cleanPlaceName(data.display_name));
+    const current = target === "start" ? app.startPoint : app.destPoint;
+    if (!current || current._placeToken !== placeToken) return;
+    const safeLabel = label || mapClickPlaceName(lat, lon);
+    current.name = safeLabel;
+    const input = $(target === "start" ? "start-input" : "dest-input");
+    if (input && input.value === mapClickPlaceName(lat, lon)) input.value = safeLabel;
+    drawStartMarker(app.startPoint, false);
+    if (app.destPoint) drawDestinationMarker(app.destPoint);
+    if (app.routeOptions && app.routeOptions.length) renderRouteOptions();
+  } catch (_) {
+    // Keep the immediate coordinate / city label if reverse geocoding is slow or offline.
+  }
+}
+
 
 function periodLabel(period) {
   return String(period || "NORMAL").replace("_", " ");
@@ -294,13 +403,120 @@ function clearRoute() {
   if (app.routeLayer) app.routeLayer.clearLayers();
 }
 
-function drawRoute(result) {
+function formatDuration(minutes) {
+  const total = Math.max(0, Math.round(Number(minutes) || 0));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h > 0 ? `${h} hr ${m} min` : `${m} min`;
+}
+
+function routePillHtml(option) {
+  return `<div class="route-pill">${Number(option.distance_km || 0).toFixed(1)} km &middot; ${formatDuration(option.duration_min)}</div>`;
+}
+
+function routePillIcon(option) {
+  return L.divIcon({
+    className: "route-pill-wrapper",
+    html: routePillHtml(option),
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
+}
+
+async function fetchOsrmRoutes(startLat, startLon, endLat, endLon) {
+  if (![startLat, startLon, endLat, endLon].every((v) => Number.isFinite(Number(v)))) return [];
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+  try {
+    const url = `${OSRM_URL}/${Number(startLon)},${Number(startLat)};${Number(endLon)},${Number(endLat)}?overview=full&geometries=geojson&alternatives=true`;
+    const res = await fetch(url, {
+      signal: controller ? controller.signal : undefined,
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return [];
+    const payload = await res.json();
+    const routes = Array.isArray(payload.routes) ? payload.routes : [];
+    return routes.slice(0, 3).map((r) => ({
+      coords: ((r.geometry && r.geometry.coordinates) || []).map(([lon, lat]) => [lat, lon]),
+      distance_km: Number(r.distance || 0) / 1000.0,
+      duration_min: Number(r.duration || 0) / 60.0,
+    })).filter((r) => r.coords.length >= 2);
+  } catch (_) {
+    return [];
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function routeOptionTitle(index, options) {
+  if (index === 0) return "\ud83c\udf3f Cleanest / Best AI";
+  const fastestIdx = options.reduce((best, o, i) => (o.duration_min < options[best].duration_min ? i : best), 0);
+  const shortestIdx = options.reduce((best, o, i) => (o.distance_km < options[best].distance_km ? i : best), 0);
+  if (index === fastestIdx && index !== shortestIdx) return "\u26a1 Fastest";
+  if (index === shortestIdx && index !== fastestIdx) return "\ud83d\udccf Shortest";
+  return index === fastestIdx ? "\u26a1 Fastest" : "\ud83d\udccf Alternative";
+}
+
+function renderRouteOptions() {
+  const box = $("route-options");
+  const options = app.routeOptions || [];
+  if (!box || !options.length) {
+    if (box) box.classList.add("hidden");
+    return;
+  }
+  const nci = Number((app.lastRouteResult && app.lastRouteResult.nci) || 0);
+  const rangePct = rangePerPercent(selectedVehicle());
+  box.innerHTML = options.map((opt, idx) => {
+    const batteryUsed = Math.min(100, Math.round(Number(opt.distance_km || 0) / Math.max(0.1, rangePct)));
+    const title = routeOptionTitle(idx, options);
+    return `
+      <button type="button" class="route-option-card${idx === app.activeRouteIdx ? " active" : ""}" data-route-idx="${idx}">
+        <span class="route-option-title">${escapeHtml(title)}</span>
+        <span class="route-option-meta">
+          ${Number(opt.distance_km || 0).toFixed(1)} km &middot; ${formatDuration(opt.duration_min)} &middot; ~${batteryUsed}% battery &middot; ${nci.toFixed(1)} gCO&#8322;/kWh
+        </span>
+      </button>`;
+  }).join("");
+  box.classList.remove("hidden");
+  box.querySelectorAll("[data-route-idx]").forEach((card) => {
+    card.addEventListener("click", () => highlightRouteOption(Number(card.dataset.routeIdx)));
+  });
+}
+
+function drawRoute(result, routeOptions) {
   if (!app.map) return;
   clearRoute();
   if (!result || !Array.isArray(result.route) || result.route.length < 2) return;
 
-  // White casing underneath + bold emerald green recommended route line.
-  L.polyline(result.route, {
+  const options = (Array.isArray(routeOptions) && routeOptions.length)
+    ? routeOptions.slice(0, 3)
+    : [{ coords: result.route, distance_km: Number(result.distance_km || 0), duration_min: Number(result.travel_min || 0) }];
+  app.lastRouteResult = result;
+  app.routeOptions = options;
+  app.activeRouteIdx = 0;
+  const boundsPoints = [];
+
+  options.forEach((opt, idx) => {
+    if (idx === 0) return;
+    L.polyline(opt.coords, {
+      color: "#64748b",
+      weight: 4,
+      opacity: 0.65,
+      lineCap: "round",
+      lineJoin: "round",
+    })
+      .bindPopup(`<div class="popup-title">${escapeHtml(routeOptionTitle(idx, options))}</div>
+        <div class="popup-grid">
+          <span>Distance</span><span>${Number(opt.distance_km || 0).toFixed(1)} km</span>
+          <span>Travel</span><span>${formatDuration(opt.duration_min)}</span>
+        </div>`)
+      .on("click", () => highlightRouteOption(idx))
+      .addTo(app.routeLayer);
+    boundsPoints.push(...opt.coords);
+  });
+
+  const primary = options[0];
+  L.polyline(primary.coords, {
     color: "#ffffff",
     weight: 11,
     opacity: 0.95,
@@ -309,7 +525,7 @@ function drawRoute(result) {
     interactive: false,
   }).addTo(app.routeLayer);
 
-  L.polyline(result.route, {
+  const primaryLine = L.polyline(primary.coords, {
     color: "#10b981",
     weight: 6,
     opacity: 1,
@@ -319,12 +535,18 @@ function drawRoute(result) {
     .bindPopup(`<div class="popup-title">Recommended Route</div>
       <div class="popup-grid">
         <span>Destination</span><span>${escapeHtml(result.station_name)}</span>
-        <span>Distance</span><span>${Number(result.distance_km || 0).toFixed(2)} km</span>
-        <span>Travel</span><span>${Number(result.travel_min || 0).toFixed(1)} min</span>
+        <span>Distance</span><span>${Number(primary.distance_km).toFixed(1)} km</span>
+        <span>Travel</span><span>${formatDuration(primary.duration_min)}</span>
       </div>`)
     .addTo(app.routeLayer);
+  boundsPoints.push(...primary.coords);
 
-  const start = result.route[0];
+  const mid = primary.coords[Math.floor(primary.coords.length / 2)];
+  if (mid) {
+    L.marker(mid, { icon: routePillIcon(primary), interactive: false, zIndexOffset: 650 }).addTo(app.routeLayer);
+  }
+
+  const start = primary.coords[0];
   L.circleMarker(start, {
     radius: 8,
     color: "#ffffff",
@@ -335,7 +557,7 @@ function drawRoute(result) {
     .bindTooltip("EV Start", { direction: "top" })
     .addTo(app.routeLayer);
 
-  const end = result.route[result.route.length - 1];
+  const end = primary.coords[primary.coords.length - 1];
   L.circleMarker(end, {
     radius: 15,
     color: "#10b981",
@@ -353,9 +575,68 @@ function drawRoute(result) {
     });
   }
 
-  app.map.fitBounds(L.latLngBounds(result.route).pad(0.18), { padding: [50, 50], animate: true, maxZoom: 15 });
+  renderRouteOptions();
+  app.map.fitBounds(L.latLngBounds(boundsPoints).pad(0.18), { padding: [50, 50], animate: true, maxZoom: 15 });
   if (app.stationMarkers[result.station_name]) {
     setTimeout(() => app.stationMarkers[result.station_name].openPopup(), 350);
+  }
+}
+
+function highlightRouteOption(index) {
+  const options = app.routeOptions || [];
+  if (!options[index] || !app.map || !app.routeLayer) return;
+  app.activeRouteIdx = index;
+  renderRouteOptions();
+  drawRoute(app.lastRouteResult, options);
+  app.activeRouteIdx = index;
+  renderRouteOptions();
+  const chosen = options[index];
+  if (chosen && chosen.coords.length) {
+    app.map.fitBounds(L.latLngBounds(chosen.coords).pad(0.18), { padding: [50, 50], animate: true, maxZoom: 15 });
+  }
+}
+
+async function drawRouteWithOsrm(result) {
+  const start = app.startPoint || { lat: result.route[0][0], lon: result.route[0][1] };
+  const end = result.destination_lat && result.destination_lon
+    ? { lat: Number(result.destination_lat), lon: Number(result.destination_lon) }
+    : { lat: result.lat, lon: result.lon };
+  const osrmRoutes = await fetchOsrmRoutes(start.lat, start.lon, end.lat, end.lon);
+  if (osrmRoutes.length) {
+    drawRoute(result, osrmRoutes);
+  } else {
+    drawRoute(result);
+  }
+}
+
+function renderBatteryWarning(res) {
+  const box = $("battery-warning");
+  if (!box) return;
+  if (!res || !res.battery_too_low) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  const stop = res.must_charge_station || {};
+  box.innerHTML = `
+    <div class="battery-warning-title">\u26a0 ${escapeHtml(res.battery_warning || "Battery too low for direct trip")}</div>
+    <div class="battery-warning-body">
+      <strong>${escapeHtml(stop.stop_label || "Stop 1 (Must Charge First)")}:</strong>
+      ${escapeHtml(stop.station_name || "Nearest reachable charging station")}
+      &middot; ~${Number(stop.reachable_km || stop.distance_km || 0).toFixed(1)} km away
+    </div>`;
+  box.classList.remove("hidden");
+  if (Number.isFinite(Number(stop.lat)) && Number.isFinite(Number(stop.lon)) && app.map && app.routeLayer) {
+    L.circleMarker([Number(stop.lat), Number(stop.lon)], {
+      radius: 14,
+      color: "#ef4444",
+      weight: 3,
+      fillColor: "#f97316",
+      fillOpacity: 0.3,
+      zIndexOffset: 700,
+    })
+      .bindTooltip(`Stop 1 (Must Charge First): ${escapeHtml(stop.station_name || "")}`, { direction: "top", offset: [0, -12] })
+      .addTo(app.routeLayer);
   }
 }
 
@@ -477,17 +758,19 @@ async function fetchPlaceSuggestions(query, target) {
 }
 
 function setPlace(target, place) {
+  if (!place) return;
   const lat = Number(place.lat);
   const lon = Number(place.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
   const node = nearestRoadNode(lat, lon);
   const entry = {
-    name: place.name,
+    name: friendlyPlaceName(place, target === "start" ? "Starting Point" : "Selected Map Point"),
     lat,
     lon,
     node: node.id,
     nodeName: node.name,
     isGps: Boolean(place.isGps),
+    _placeToken: place._placeToken || `pin-${Date.now()}-${Math.random()}`,
   };
   if (target === "start") {
     app.startPoint = entry;
@@ -517,13 +800,13 @@ function setMapPickTarget(target, showHint = true) {
 
 function handleMapClick(latlng) {
   const target = app.mapPickTarget || "start";
-  const node = nearestRoadNode(latlng.lat, latlng.lon);
-  setPlace(target, {
-    name: `${node.name} (map pin)`,
-    lat: latlng.lat,
-    lon: latlng.lon,
-  });
-  showToast(`${target === "start" ? "Starting point" : "Destination"} set near ${node.id} \u2014 ${node.name}`);
+  const lat = Number(latlng.lat);
+  const lon = Number(latlng.lon);
+  const label = mapClickPlaceName(lat, lon);
+  const placeToken = `pin-${Date.now()}-${Math.random()}`;
+  setPlace(target, { name: label, lat, lon, _placeToken: placeToken });
+  showToast(`${target === "start" ? "Starting point" : "Destination"}: ${label}`);
+  reverseGeocodeMapPoint(target, lat, lon, placeToken);
 }
 
 function useCurrentLocation() {
@@ -562,8 +845,8 @@ function swapPlaces() {
   const dest = app.destPoint;
   app.startPoint = dest;
   app.destPoint = start;
-  $("start-input").value = dest ? dest.name : "";
-  $("dest-input").value = start ? start.name : "";
+  $("start-input").value = dest ? friendlyPlaceName(dest, "Starting Point") : "";
+  $("dest-input").value = start ? friendlyPlaceName(start, "Destination") : "";
   $("start-clear").classList.toggle("hidden", !dest);
   $("dest-clear").classList.toggle("hidden", !start);
   if (app.userLayer) app.userLayer.clearLayers();
@@ -1212,9 +1495,11 @@ async function findBestStation() {
   const button = $("find-route-btn");
   const originalHtml = button.innerHTML;
   const driverMode = (document.querySelector('input[name="driver-mode"]:checked') || {}).value || "eco";
+  updateRangeEstimate();
   const payload = {
     start_node: app.startPoint ? app.startPoint.node : "R0",
     soc: Number($("soc-slider").value) / 100,
+    vehicle_type: selectedVehicle(),
     driver_mode: driverMode,
     is_emergency: $("emergency-toggle").checked,
     hour: app.hour,
@@ -1253,7 +1538,8 @@ async function findBestStation() {
     co2Chip.className = `saving-chip${co2Saved < 0 ? " negative" : ""}`;
 
     $("route-result").classList.remove("hidden");
-    drawRoute(r);
+    renderBatteryWarning(res);
+    await drawRouteWithOsrm(r);
 
     // Refresh comparison chart with newly logged trip and updated grid state.
     const stateRes = await fetchJson(`/api/state?hour=${encodeURIComponent(app.hour)}`);
@@ -1382,6 +1668,7 @@ function bindEvents() {
 
   $("soc-slider").addEventListener("input", () => {
     $("soc-display").textContent = `\ud83d\udd0b ${$("soc-slider").value}%`;
+    updateRangeEstimate();
   });
 
   bindSearchInput("start-input", "start-clear", "start");
@@ -1395,6 +1682,7 @@ function bindEvents() {
         p.classList.toggle("active", p === pill);
         p.setAttribute("aria-pressed", p === pill ? "true" : "false");
       });
+      updateRangeEstimate();
     });
   });
   document.addEventListener("click", (event) => {
@@ -1433,6 +1721,7 @@ async function bootstrap() {
   initMap();
   initCharts();
   bindEvents();
+  updateRangeEstimate();
   applyAuthUi();
   switchView("driver");
   await loadState(app.hour);

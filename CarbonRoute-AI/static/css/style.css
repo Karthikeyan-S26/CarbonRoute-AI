@@ -1202,6 +1202,63 @@ select:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(16, 185, 1
 .public-tag { color: #0f766e; background: #f0fdfa; border: 1px solid #99f6e4; }
 .core-hub-card { border-color: #bbf7d0; background: linear-gradient(180deg, #ffffff, #f7fffb); }
 .public-dir-card { border-color: #ccfbf1; }
+
+/* EV range estimate, battery warning & OSRM route option cards */
+.range-estimate {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.battery-warning {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-left: 4px solid #f97316;
+  color: #92400e;
+}
+.battery-warning-title { font-size: 0.82rem; font-weight: 800; }
+.battery-warning-body { margin-top: 5px; font-size: 0.75rem; line-height: 1.45; }
+.route-options { display: grid; gap: 8px; margin: 12px 0; }
+.route-option-card {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.route-option-card:hover { border-color: #94a3b8; }
+.route-option-card.active {
+  border-color: #34d399;
+  background: #ecfdf5;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.12);
+}
+.route-option-title { display: block; font-size: 0.78rem; font-weight: 750; color: var(--text); }
+.route-option-meta { display: block; margin-top: 3px; font-size: 0.68rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.route-pill-wrapper { pointer-events: none; }
+.route-pill {
+  transform: translate(-50%, -50%);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #10b981;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+  color: #065f46;
+  font-size: 0.7rem;
+  font-weight: 750;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 /* ------------------------------ Responsive ------------------------------ */
 @media (max-width: 1180px) {
   .split-control { grid-template-columns: 1fr; }
