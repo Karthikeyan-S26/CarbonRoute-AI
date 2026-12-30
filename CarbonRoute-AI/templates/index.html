@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CarbonRoute AI — Smart Grid Command Center</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
   <link rel="stylesheet" href="/static/css/style.css" />
 </head>
 <body>
@@ -300,21 +302,36 @@
               </div>
               <div class="legend">
                 <span><i class="dot dot-route"></i>Recommended Route</span>
+                <span><i class="dot dot-public"></i>Public EV Charger</span>
               </div>
+            </div>
+            <div class="map-toolbar">
+              <div class="map-toggle-group" aria-label="Map station layer">
+                <button type="button" class="map-toggle active" id="map-filter-all" aria-pressed="true">All TN Chargers (Live)</button>
+                <button type="button" class="map-toggle" id="map-filter-hubs" aria-pressed="false">5 Smart V2G Hubs Only</button>
+              </div>
+              <span class="map-toolbar-note" id="public-stations-note">Loading Tamil Nadu EV chargers…</span>
             </div>
             <div id="map-slot-driver" class="map-slot"></div>
           </div>
         </div>
 
         <div class="panel station-directory-panel">
-          <div class="panel-head">
+          <div class="panel-head station-directory-head">
             <div>
               <h2>All EV Charging Stations (Tamil Nadu)</h2>
-              <p>Live status, CO&#8322;, price, queue and wait time for every hub</p>
+              <p>Search by city or station name. Core V2G hubs stay pinned at the top.</p>
             </div>
             <span class="table-count" id="station-directory-count">5 stations</span>
           </div>
+          <div class="directory-controls">
+            <input type="text" id="station-search-input" class="directory-search" placeholder="Search city or station name (e.g. Chennai, Coimbatore, Karur)..." autocomplete="off" />
+            <span class="directory-summary" id="station-directory-summary">Showing Tamil Nadu EV stations</span>
+          </div>
           <div id="station-directory" class="station-directory"></div>
+          <div class="directory-footer">
+            <button type="button" class="btn-dir" id="station-load-more">Show more stations</button>
+          </div>
         </div>
       </section>
     </main>
@@ -357,6 +374,7 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/static/js/dashboard.js"></script>
 </body>

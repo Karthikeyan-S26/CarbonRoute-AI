@@ -6,12 +6,16 @@ routing, and one-click PDF report export.
 
 from __future__ import annotations
 
+import json
+import math
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import networkx as nx
+import requests
 from flask import Flask, jsonify, render_template, request, send_file
 
 import agent_ppo
@@ -34,9 +38,14 @@ RUPEE = "\u20b9"
 MINUTES_PER_QUEUED_EV = 6.0
 BATTERY_KWH = 60.0
 MINUTES_PER_KM = agent_ppo.MINUTES_PER_KM
+TN_BBOX = (8.0, 76.2, 13.6, 80.4)  # south, west, north, east (Tamil Nadu)
+OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+TN_STATIONS_CACHE_TTL = 24 * 60 * 60  # 24 hours
+TN_STATIONS_FALLBACK = PROJECT_DIR / "data" / "tn_ev_stations.json"
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 _LOCK = threading.Lock()
+_TN_STATIONS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "source": "CACHED_TN_DATASET", "stations": []}
 
 # ---------------------------------------------------------------------------
 # In-memory simulation state
@@ -175,6 +184,172 @@ def _road_payload() -> Dict[str, List[Dict[str, Any]]]:
         for u, v, data in graph.edges(data=True)
     ]
     return {"road_nodes": nodes, "road_edges": edges}
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def _nearest_hub(lat: float, lon: float) -> Dict[str, Any]:
+    best = min(
+        STATIONS,
+        key=lambda s: _haversine_km(lat, lon, float(s.latitude), float(s.longitude)),
+    )
+    return {
+        "nearest_hub_id": best.name,
+        "nearest_hub_name": best.name,
+        "nearest_hub_bus": best.grid_bus,
+        "nearest_hub_distance_km": round(_haversine_km(lat, lon, float(best.latitude), float(best.longitude)), 2),
+    }
+
+
+def _normalize_tn_station(raw: Dict[str, Any], idx: int) -> Optional[Dict[str, Any]]:
+    try:
+        lat = float(raw["lat"])
+        lon = float(raw["lon"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (TN_BBOX[0] <= lat <= TN_BBOX[2] and TN_BBOX[1] <= lon <= TN_BBOX[3]):
+        return None
+    name = str(raw.get("name") or "Public EV Charger").strip() or "Public EV Charger"
+    city = str(raw.get("city") or "Tamil Nadu").strip() or "Tamil Nadu"
+    operator = str(raw.get("operator") or "Unknown Operator").strip() or "Unknown Operator"
+    ctype = str(raw.get("type") or "EV Charging").strip() or "EV Charging"
+    power = raw.get("power_kw")
+    try:
+        power = float(power) if power not in (None, "") else None
+    except (TypeError, ValueError):
+        power = None
+    sid = str(raw.get("id") or f"tn-{idx}")
+    row = {
+        "id": sid,
+        "name": name,
+        "city": city,
+        "lat": round(lat, 6),
+        "lon": round(lon, 6),
+        "operator": operator,
+        "type": ctype,
+        "power_kw": power,
+    }
+    row.update(_nearest_hub(lat, lon))
+    return row
+
+
+def _load_tn_fallback() -> List[Dict[str, Any]]:
+    try:
+        rows = json.loads(TN_STATIONS_FALLBACK.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rows = []
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for i, raw in enumerate(rows, start=1):
+        if not isinstance(raw, dict):
+            continue
+        row = _normalize_tn_station(raw, i)
+        if not row:
+            continue
+        key = (round(row["lat"], 5), round(row["lon"], 5), row["name"].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
+def _fetch_overpass_tn_stations() -> List[Dict[str, Any]]:
+    south, west, north, east = TN_BBOX
+    query = f"""
+[out:json][timeout:10];
+(
+  node["amenity"="charging_station"]({south},{west},{north},{east});
+  way["amenity"="charging_station"]({south},{west},{north},{east});
+  relation["amenity"="charging_station"]({south},{west},{north},{east});
+);
+out center tags;
+"""
+    response = requests.post(
+        OVERPASS_URL,
+        data={"data": query},
+        headers={"User-Agent": "CarbonRoute-AI/1.0 (educational EV routing demo)"},
+        timeout=10,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    elements = payload.get("elements") or []
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for i, el in enumerate(elements, start=1):
+        tags = el.get("tags") or {}
+        lat = el.get("lat")
+        lon = el.get("lon")
+        center = el.get("center") or {}
+        if lat is None or lon is None:
+            lat, lon = center.get("lat"), center.get("lon")
+        name = tags.get("name") or tags.get("name:en") or "Public EV Charger"
+        city = tags.get("addr:city") or tags.get("addr:town") or tags.get("addr:district") or tags.get("addr:suburb") or "Tamil Nadu"
+        operator = tags.get("operator") or tags.get("brand") or "Unknown Operator"
+        ctype = tags.get("socket:type") or tags.get("socket:type2") or tags.get("amenity") or "EV Charging"
+        power = tags.get("power") or tags.get("maxpower") or tags.get("socket:output")
+        row = _normalize_tn_station(
+            {
+                "id": f"osm-{el.get('type', 'n')}-{el.get('id', i)}",
+                "name": name,
+                "city": city,
+                "lat": lat,
+                "lon": lon,
+                "operator": operator,
+                "type": ctype,
+                "power_kw": power,
+            },
+            i,
+        )
+        if not row:
+            continue
+        key = (round(row["lat"], 5), round(row["lon"], 5), row["name"].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
+def _get_tn_stations_payload() -> Dict[str, Any]:
+    now = time.time()
+    with _LOCK:
+        cached = dict(_TN_STATIONS_CACHE)
+    if cached["stations"] and (now - float(cached["fetched_at"])) < TN_STATIONS_CACHE_TTL:
+        return {
+            "count": len(cached["stations"]),
+            "source": cached["source"],
+            "cached": True,
+            "stations": cached["stations"],
+        }
+
+    stations: List[Dict[str, Any]] = []
+    source = "CACHED_TN_DATASET"
+    try:
+        live = _fetch_overpass_tn_stations()
+        if live:
+            stations = live
+            source = "LIVE_OSM"
+    except Exception:
+        stations = []
+
+    if not stations:
+        stations = _load_tn_fallback()
+        source = "CACHED_TN_DATASET"
+
+    with _LOCK:
+        _TN_STATIONS_CACHE["fetched_at"] = now
+        _TN_STATIONS_CACHE["source"] = source
+        _TN_STATIONS_CACHE["stations"] = stations
+
+    return {"count": len(stations), "source": source, "cached": False, "stations": stations}
 
 
 def _state_payload() -> Dict[str, Any]:
@@ -521,6 +696,38 @@ def api_route():
     if warning:
         response["warning"] = warning
     return jsonify(response)
+
+
+@app.route("/api/tn-stations", methods=["GET"])
+def api_tn_stations():
+    """Return Tamil Nadu public EV charging stations with live carbon context.
+
+    Source priority: live OpenStreetMap Overpass (Tamil Nadu) with 24-hour
+    in-memory cache, falling back to a bundled verified TN station dataset.
+    Every station is mapped to the nearest of the 5 IEEE 33-bus V2G hubs so it
+    inherits the hub's live NCI (gCO2/kWh) and current ToD tariff.
+    """
+    _sync_grid(_state["hour"])
+    payload = _get_tn_stations_payload()
+    stations = []
+    for row in payload["stations"]:
+        hub_name = row.get("nearest_hub_name")
+        nci = round(float(_state["nci"].get(hub_name, 820.0)), 2)
+        stations.append({
+            **row,
+            "nci": nci,
+            "status": classify_status(nci),
+            "tariff_inr": round(float(_state["tariff"]), 2),
+            "source": payload["source"],
+        })
+    return jsonify({
+        "count": len(stations),
+        "source": payload["source"],
+        "cached": payload["cached"],
+        "hour": _state["hour"],
+        "tariff_inr": round(float(_state["tariff"]), 2),
+        "stations": stations,
+    })
 
 
 @app.route("/api/export-pdf", methods=["GET"])

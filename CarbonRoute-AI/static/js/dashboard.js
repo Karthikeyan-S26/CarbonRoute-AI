@@ -44,6 +44,12 @@ const app = {
   suggestionTimer: null,
   suggestionSeq: 0,
   suggestionTarget: "dest",
+  publicStations: [],
+  publicStationSource: "",
+  publicLayer: null,
+  showPublicStations: true,
+  directoryQuery: "",
+  directoryLimit: 24,
   todChart: null,
   compChart: null,
 };
@@ -156,6 +162,15 @@ function initMap() {
 
   app.roadLayer = L.layerGroup().addTo(app.map);
   app.stationLayer = L.layerGroup().addTo(app.map);
+  app.publicLayer = (typeof L.markerClusterGroup === "function")
+    ? L.markerClusterGroup({
+        showCoverageOnHover: false,
+        maxClusterRadius: 48,
+        spiderfyOnMaxZoom: true,
+        disableClusteringAtZoom: 14,
+      })
+    : L.layerGroup();
+  app.publicLayer.addTo(app.map);
   app.routeLayer = L.layerGroup().addTo(app.map);
   app.userLayer = L.layerGroup().addTo(app.map);
   app.destLayer = L.layerGroup().addTo(app.map);
@@ -165,6 +180,7 @@ function initMap() {
     app.map.closePopup();
     handleMapClick(event.latlng);
   });
+  app.map.on("popupopen", (e) => bindPopupActions(e.popup));
 }
 
 function renderRoadGraph(data) {
@@ -892,19 +908,147 @@ function focusStationOnMap(stationName, zoom) {
   return true;
 }
 
+function publicStationIcon() {
+  return L.divIcon({
+    className: "public-station-icon",
+    html: `<div class="public-pin"><span class="public-pin-bolt">&#9889;</span></div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+    popupAnchor: [0, -10],
+  });
+}
+
+function publicStationPopupHtml(station) {
+  const nci = Number(station.nci || 0).toFixed(1);
+  const color = STATUS_COLORS[station.status] || STATUS_COLORS.RED;
+  const power = station.power_kw ? `${Number(station.power_kw).toFixed(0)} kW` : "Not listed";
+  return `
+    <div class="popup-title">${escapeHtml(station.name)}</div>
+    <div class="popup-grid">
+      <span>City</span><span>${escapeHtml(station.city || "Tamil Nadu")}</span>
+      <span>Operator</span><span>${escapeHtml(station.operator || "Unknown")}</span>
+      <span>Type / Power</span><span>${escapeHtml(station.type || "EV Charging")} / ${escapeHtml(power)}</span>
+      <span>Nearest Hub</span><span>${escapeHtml(stripStationPrefix(station.nearest_hub_name || ""))}</span>
+      <span>Live CO2</span><span>${nci} gCO2/kWh</span>
+      <span>Tariff</span><span>${rupee(station.tariff_inr)} / kWh</span>
+      <span>Status</span><span><b class="popup-status" style="color:${color};background:${color}22;border:1px solid ${color}66">${escapeHtml(station.status || "RED")}</b></span>
+    </div>
+    <button type="button" class="popup-action-btn" data-set-dest-lat="${escapeHtml(station.lat)}" data-set-dest-lon="${escapeHtml(station.lon)}" data-set-dest-name="${escapeHtml(station.name)}">Set Destination</button>`;
+}
+
+function bindPopupActions(popup) {
+  if (!popup || !popup.getElement) return;
+  const root = popup.getElement();
+  if (!root) return;
+  root.querySelectorAll("[data-set-dest-lat]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.preventDefault();
+      const name = btn.dataset.setDestName;
+      const lat = Number(btn.dataset.setDestLat);
+      const lon = Number(btn.dataset.setDestLon);
+      setPlace("dest", { name, lat, lon });
+      showToast(`Destination set: ${name}`);
+      if (app.map) app.map.closePopup();
+    });
+  });
+}
+
+function renderPublicStations() {
+  if (!app.map || !app.publicLayer) return;
+  app.publicLayer.clearLayers();
+  if (!app.showPublicStations) return;
+  const stations = app.publicStations || [];
+  stations.forEach((station) => {
+    const marker = L.marker([station.lat, station.lon], { icon: publicStationIcon() });
+    marker.bindPopup(publicStationPopupHtml(station));
+    app.publicLayer.addLayer(marker);
+  });
+}
+
+function updatePublicStationNote() {
+  const note = $("public-stations-note");
+  if (!note) return;
+  const total = (app.publicStations || []).length;
+  const source = app.publicStationSource === "LIVE_OSM" ? "Live OSM" : "TN cached dataset";
+  note.textContent = app.showPublicStations
+    ? `${total} public TN chargers loaded (${source})`
+    : `Showing 5 Smart V2G Hubs only (${total} public chargers hidden)`;
+}
+
+function setPublicStationsVisible(visible) {
+  app.showPublicStations = Boolean(visible);
+  const allBtn = $("map-filter-all");
+  const hubsBtn = $("map-filter-hubs");
+  if (allBtn) { allBtn.classList.toggle("active", app.showPublicStations); allBtn.setAttribute("aria-pressed", String(app.showPublicStations)); }
+  if (hubsBtn) { hubsBtn.classList.toggle("active", !app.showPublicStations); hubsBtn.setAttribute("aria-pressed", String(!app.showPublicStations)); }
+  if (app.map && app.publicLayer) {
+    if (app.showPublicStations) app.publicLayer.addTo(app.map);
+    else app.map.removeLayer(app.publicLayer);
+  }
+  updatePublicStationNote();
+  renderStationDirectory(app.data || { stations: app.stations || [] });
+}
+
+function focusPublicStation(lat, lon, name) {
+  if (!app.map) return;
+  const latN = Number(lat); const lonN = Number(lon);
+  if (!Number.isFinite(latN) || !Number.isFinite(lonN)) return;
+  if (!app.showPublicStations) setPublicStationsVisible(true);
+  app.map.closePopup();
+  app.map.setView([latN, lonN], 14);
+  L.popup({ offset: [0, -8] })
+    .setLatLng([latN, lonN])
+    .setContent(`<div class="popup-title">${escapeHtml(name || "EV Charger")}</div><div class="popup-grid"><span>Location</span><span>${latN.toFixed(4)}, ${lonN.toFixed(4)}</span></div>`)
+    .openOn(app.map);
+}
+
+async function loadPublicStations() {
+  const note = $("public-stations-note");
+  if (note) note.textContent = "Loading Tamil Nadu EV chargers…";
+  try {
+    const res = await fetchJson("/api/tn-stations");
+    app.publicStations = Array.isArray(res.stations) ? res.stations : [];
+    app.publicStationSource = res.source || "CACHED_TN_DATASET";
+    renderPublicStations();
+    updatePublicStationNote();
+    renderStationDirectory(app.data || { stations: app.stations || [] });
+  } catch (err) {
+    app.publicStations = [];
+    app.publicStationSource = "CACHED_TN_DATASET";
+    updatePublicStationNote();
+    if (note) note.textContent = "Public charger list unavailable (showing 5 hubs)";
+  }
+}
+
 function renderStationDirectory(data) {
-  const stations = data.stations || [];
+  const stations = data.stations || app.stations || [];
   const container = $("station-directory");
   if (!container) return;
+  const q = String(app.directoryQuery || "").trim().toLowerCase();
+  const publicStations = Array.isArray(app.publicStations) ? app.publicStations : [];
+  const filteredPublic = publicStations.filter((s) => {
+    if (!q) return true;
+    const hay = `${s.name} ${s.city} ${s.operator} ${s.type}`.toLowerCase();
+    return hay.includes(q);
+  });
+  const totalAll = stations.length + publicStations.length;
+  const shownPublic = filteredPublic.slice(0, app.directoryLimit);
   const count = $("station-directory-count");
-  if (count) count.textContent = `${stations.length} stations`;
-  container.innerHTML = stations.map((s) => `
-    <article class="station-dir-card" data-station="${escapeHtml(s.name)}">
+  if (count) count.textContent = `${totalAll} stations`;
+  const summary = $("station-directory-summary");
+  if (summary) {
+    summary.textContent = q
+      ? `Showing ${stations.length} core hubs + ${filteredPublic.length} matching public chargers (${totalAll}+ total across Tamil Nadu)`
+      : `Showing ${totalAll}+ Tamil Nadu EV stations (${stations.length} Smart V2G hubs + ${publicStations.length} public chargers)`;
+  }
+
+  const hubCards = stations.map((s) => `
+    <article class="station-dir-card core-hub-card" data-station="${escapeHtml(s.name)}">
       <div class="station-dir-top">
         <h3 class="station-dir-name">${escapeHtml(s.name)}</h3>
         ${statusPill(s.status)}
       </div>
-      <p class="station-dir-meta">Grid Bus ${escapeHtml(s.grid_bus)} \u00b7 ${escapeHtml(s.road_node || "")}</p>
+      <p class="station-dir-meta"><span class="hub-tag">Smart V2G Hub</span> Grid Bus ${escapeHtml(s.grid_bus)} \u00b7 ${escapeHtml(s.road_node || "")}</p>
       <div class="station-dir-metrics">
         <div class="station-dir-metric"><span>Live CO2</span><strong>${Number(s.nci || 0).toFixed(1)} gCO2/kWh</strong></div>
         <div class="station-dir-metric"><span>Tariff</span><strong>${rupee(s.tariff_inr)} / kWh</strong></div>
@@ -914,33 +1058,72 @@ function renderStationDirectory(data) {
         <div class="station-dir-metric"><span>Voltage</span><strong>${Number(s.voltage_pu || 0).toFixed(3)} p.u.</strong></div>
       </div>
       <div class="station-dir-actions">
-        <button type="button" class="btn-dir" data-action="show" data-station="${escapeHtml(s.name)}">Show on Map</button>
-        <button type="button" class="btn-dir btn-dir-primary" data-action="dest" data-idx="${escapeHtml(s.id)}">Set Destination</button>
+        <button type="button" class="btn-dir" data-action="show-hub" data-station="${escapeHtml(s.name)}">Show on Map</button>
+        <button type="button" class="btn-dir btn-dir-primary" data-action="dest-hub" data-idx="${escapeHtml(s.id)}">Set Destination</button>
       </div>
     </article>`).join("");
+
+  const publicCards = shownPublic.map((s) => {
+    const color = STATUS_COLORS[s.status] || STATUS_COLORS.RED;
+    const power = s.power_kw ? `${Number(s.power_kw).toFixed(0)} kW` : "Not listed";
+    return `
+    <article class="station-dir-card public-dir-card">
+      <div class="station-dir-top">
+        <h3 class="station-dir-name">${escapeHtml(s.name)}</h3>
+        <span class="public-tag">Public Charger</span>
+      </div>
+      <p class="station-dir-meta">${escapeHtml(s.city || "Tamil Nadu")} \u00b7 ${escapeHtml(s.operator || "Unknown operator")}</p>
+      <div class="station-dir-metrics">
+        <div class="station-dir-metric"><span>Live CO2</span><strong>${Number(s.nci || 0).toFixed(1)} gCO2/kWh</strong></div>
+        <div class="station-dir-metric"><span>Tariff</span><strong>${rupee(s.tariff_inr)} / kWh</strong></div>
+        <div class="station-dir-metric"><span>Type / Power</span><strong>${escapeHtml(s.type || "EV")} / ${escapeHtml(power)}</strong></div>
+        <div class="station-dir-metric"><span>Nearest Hub</span><strong>${escapeHtml(stripStationPrefix(s.nearest_hub_name || ""))}</strong></div>
+      </div>
+      <div class="station-dir-actions">
+        <button type="button" class="btn-dir" data-action="show-public" data-lat="${escapeHtml(s.lat)}" data-lon="${escapeHtml(s.lon)}" data-name="${escapeHtml(s.name)}">Show on Map</button>
+        <button type="button" class="btn-dir btn-dir-primary" data-action="dest-public" data-lat="${escapeHtml(s.lat)}" data-lon="${escapeHtml(s.lon)}" data-name="${escapeHtml(s.name)}">Set Destination</button>
+      </div>
+    </article>`;
+  }).join("");
+
+  container.innerHTML = hubCards + publicCards;
+
+  const loadMore = $("station-load-more");
+  if (loadMore) {
+    const remaining = Math.max(0, filteredPublic.length - shownPublic.length);
+    loadMore.classList.toggle("hidden", remaining === 0);
+    loadMore.textContent = remaining > 0 ? `Show more stations (${remaining} more)` : "Show more stations";
+  }
 
   container.querySelectorAll("[data-action]").forEach((button) => {
     button.addEventListener("click", (event) => {
       event.preventDefault();
       if (event.originalEvent) event.originalEvent._stationCardAction = true;
-      const stationName = button.dataset.station;
       const action = button.dataset.action;
-      if (action === "show") {
+      if (action === "show-hub") {
         if (app.activeView !== "driver") switchView("driver");
-        focusStationOnMap(stationName, 12);
+        focusStationOnMap(button.dataset.station, 12);
         return;
       }
-      if (action === "dest") {
+      if (action === "dest-hub") {
         const station = (app.stations || [])[Number(button.dataset.idx)];
         if (!station) return;
-        setPlace("dest", {
-          name: stripStationPrefix(station.name),
-          lat: station.lat,
-          lon: station.lon,
-        });
+        setPlace("dest", { name: stripStationPrefix(station.name), lat: station.lat, lon: station.lon });
         showToast(`Destination set: ${stripStationPrefix(station.name)}`);
         if (app.activeView !== "driver") switchView("driver");
         focusStationOnMap(station.name, 11);
+        return;
+      }
+      if (action === "show-public") {
+        if (app.activeView !== "driver") switchView("driver");
+        focusPublicStation(button.dataset.lat, button.dataset.lon, button.dataset.name);
+        return;
+      }
+      if (action === "dest-public") {
+        setPlace("dest", { name: button.dataset.name, lat: Number(button.dataset.lat), lon: Number(button.dataset.lon) });
+        showToast(`Destination set: ${button.dataset.name}`);
+        if (app.activeView !== "driver") switchView("driver");
+        focusPublicStation(button.dataset.lat, button.dataset.lon, button.dataset.name);
       }
     });
   });
@@ -1222,6 +1405,27 @@ function bindEvents() {
   });
 
   $("find-route-btn").addEventListener("click", findBestStation);
+
+  const mapAll = $("map-filter-all");
+  const mapHubs = $("map-filter-hubs");
+  if (mapAll) mapAll.addEventListener("click", () => setPublicStationsVisible(true));
+  if (mapHubs) mapHubs.addEventListener("click", () => setPublicStationsVisible(false));
+
+  const search = $("station-search-input");
+  if (search) {
+    search.addEventListener("input", () => {
+      app.directoryQuery = search.value || "";
+      app.directoryLimit = 24;
+      renderStationDirectory(app.data || { stations: app.stations || [] });
+    });
+  }
+  const loadMore = $("station-load-more");
+  if (loadMore) {
+    loadMore.addEventListener("click", () => {
+      app.directoryLimit += 24;
+      renderStationDirectory(app.data || { stations: app.stations || [] });
+    });
+  }
 }
 
 async function bootstrap() {
@@ -1231,6 +1435,7 @@ async function bootstrap() {
   applyAuthUi();
   switchView("driver");
   await loadState(app.hour);
+  loadPublicStations();
   try {
     // Retrieve comparison metrics (and keep the checkbox in sync) without flipping mode.
     const res = await fetchJson("/api/toggle", {

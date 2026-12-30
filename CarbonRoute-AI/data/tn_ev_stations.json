@@ -1,0 +1,632 @@
+[
+  {
+    "id": "tn-1",
+    "name": "Zeon Charging - Phoenix MarketCity Velachery",
+    "city": "Chennai",
+    "lat": 12.9911,
+    "lon": 80.2167,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-2",
+    "name": "Tata Power EZ Charge - T Nagar",
+    "city": "Chennai",
+    "lat": 13.0418,
+    "lon": 80.2341,
+    "operator": "Tata Power",
+    "type": "CCS2/Type 2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-3",
+    "name": "Ather Grid - Anna Nagar",
+    "city": "Chennai",
+    "lat": 13.0878,
+    "lon": 80.2085,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-4",
+    "name": "Shell Recharge - OMR Perungudi",
+    "city": "Chennai",
+    "lat": 12.9654,
+    "lon": 80.2461,
+    "operator": "Shell Recharge",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  },
+  {
+    "id": "tn-5",
+    "name": "BPCL EV - Guindy",
+    "city": "Chennai",
+    "lat": 13.0067,
+    "lon": 80.2206,
+    "operator": "BPCL",
+    "type": "CCS2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-6",
+    "name": "Relux EV - ECR Neelankarai",
+    "city": "Chennai",
+    "lat": 12.9492,
+    "lon": 80.2591,
+    "operator": "Relux",
+    "type": "CCS2/Type 2",
+    "power_kw": 25
+  },
+  {
+    "id": "tn-7",
+    "name": "Tata Power - Chennai Airport",
+    "city": "Chennai",
+    "lat": 12.9941,
+    "lon": 80.1709,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  },
+  {
+    "id": "tn-8",
+    "name": "Zeon Charging - Kilpauk",
+    "city": "Chennai",
+    "lat": 13.0827,
+    "lon": 80.2425,
+    "operator": "Zeon Charging",
+    "type": "CCS2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-9",
+    "name": "ChargeZone - Ambattur",
+    "city": "Chennai",
+    "lat": 13.1143,
+    "lon": 80.1548,
+    "operator": "ChargeZone",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  },
+  {
+    "id": "tn-10",
+    "name": "Statiq - Adyar",
+    "city": "Chennai",
+    "lat": 13.0012,
+    "lon": 80.2565,
+    "operator": "Statiq",
+    "type": "Type 2",
+    "power_kw": 7.4
+  },
+  {
+    "id": "tn-11",
+    "name": "Zeon Charging - Brookefields Mall",
+    "city": "Coimbatore",
+    "lat": 11.0086,
+    "lon": 76.9594,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-12",
+    "name": "Tata Power - RS Puram",
+    "city": "Coimbatore",
+    "lat": 11.0125,
+    "lon": 76.951,
+    "operator": "Tata Power",
+    "type": "CCS2/Type 2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-13",
+    "name": "Ather Grid - Gandhipuram",
+    "city": "Coimbatore",
+    "lat": 11.0168,
+    "lon": 76.9558,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-14",
+    "name": "ChargeZone - Avinashi Road",
+    "city": "Coimbatore",
+    "lat": 11.041,
+    "lon": 77.03,
+    "operator": "ChargeZone",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  },
+  {
+    "id": "tn-15",
+    "name": "Shell Recharge - Peelamedu",
+    "city": "Coimbatore",
+    "lat": 11.028,
+    "lon": 77.0266,
+    "operator": "Shell Recharge",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  },
+  {
+    "id": "tn-16",
+    "name": "Relux EV - Coimbatore Airport",
+    "city": "Coimbatore",
+    "lat": 11.03,
+    "lon": 77.0434,
+    "operator": "Relux",
+    "type": "CCS2/Type 2",
+    "power_kw": 25
+  },
+  {
+    "id": "tn-17",
+    "name": "Tata Power - Mattuthavani",
+    "city": "Madurai",
+    "lat": 9.9252,
+    "lon": 78.1198,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-18",
+    "name": "Zeon Charging - Anna Nagar Madurai",
+    "city": "Madurai",
+    "lat": 9.9405,
+    "lon": 78.146,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-19",
+    "name": "Ather Grid - KK Nagar Madurai",
+    "city": "Madurai",
+    "lat": 9.9312,
+    "lon": 78.1325,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-20",
+    "name": "BPCL EV - Thiruparankundram",
+    "city": "Madurai",
+    "lat": 9.8824,
+    "lon": 78.0698,
+    "operator": "BPCL",
+    "type": "CCS2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-21",
+    "name": "Relux EV - Madurai Airport Road",
+    "city": "Madurai",
+    "lat": 9.8345,
+    "lon": 78.0931,
+    "operator": "Relux",
+    "type": "CCS2/Type 2",
+    "power_kw": 25
+  },
+  {
+    "id": "tn-22",
+    "name": "Zeon Charging - Trichy Central",
+    "city": "Trichy",
+    "lat": 10.7905,
+    "lon": 78.7047,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-23",
+    "name": "Tata Power - Srirangam",
+    "city": "Trichy",
+    "lat": 10.8624,
+    "lon": 78.6897,
+    "operator": "Tata Power",
+    "type": "CCS2/Type 2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-24",
+    "name": "ChargeZone - Thillai Nagar",
+    "city": "Trichy",
+    "lat": 10.8245,
+    "lon": 78.685,
+    "operator": "ChargeZone",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  },
+  {
+    "id": "tn-25",
+    "name": "Ather Grid - Cantonment Trichy",
+    "city": "Trichy",
+    "lat": 10.805,
+    "lon": 78.6856,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-26",
+    "name": "Tata Power - Five Roads Salem",
+    "city": "Salem",
+    "lat": 11.6643,
+    "lon": 78.146,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-27",
+    "name": "Zeon Charging - Salem New Bus Stand",
+    "city": "Salem",
+    "lat": 11.6533,
+    "lon": 78.1589,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-28",
+    "name": "Ather Grid - Fairlands Salem",
+    "city": "Salem",
+    "lat": 11.6712,
+    "lon": 78.1422,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-29",
+    "name": "Shell Recharge - Salem Steel Plant Road",
+    "city": "Salem",
+    "lat": 11.678,
+    "lon": 78.085,
+    "operator": "Shell Recharge",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  },
+  {
+    "id": "tn-30",
+    "name": "Tata Power - Vellore Katpadi",
+    "city": "Vellore",
+    "lat": 12.9716,
+    "lon": 79.138,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-31",
+    "name": "Zeon Charging - Vellore City",
+    "city": "Vellore",
+    "lat": 12.9165,
+    "lon": 79.1325,
+    "operator": "Zeon Charging",
+    "type": "CCS2/Type 2",
+    "power_kw": 25
+  },
+  {
+    "id": "tn-32",
+    "name": "Ather Grid - Vellore Fort",
+    "city": "Vellore",
+    "lat": 12.9202,
+    "lon": 79.1333,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-33",
+    "name": "Zeon Charging - Erode Bus Stand",
+    "city": "Erode",
+    "lat": 11.341,
+    "lon": 77.7172,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-34",
+    "name": "Tata Power - Perundurai",
+    "city": "Erode",
+    "lat": 11.2744,
+    "lon": 77.5821,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-35",
+    "name": "Ather Grid - Solar Erode",
+    "city": "Erode",
+    "lat": 11.33,
+    "lon": 77.728,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-36",
+    "name": "Zeon Charging - Tiruppur Avinashi Road",
+    "city": "Tiruppur",
+    "lat": 11.1085,
+    "lon": 77.3411,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-37",
+    "name": "Tata Power - Tiruppur City",
+    "city": "Tiruppur",
+    "lat": 11.1075,
+    "lon": 77.3453,
+    "operator": "Tata Power",
+    "type": "CCS2/Type 2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-38",
+    "name": "Tata Power - Karur Bypass",
+    "city": "Karur",
+    "lat": 10.9601,
+    "lon": 78.0766,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-39",
+    "name": "Ather Grid - Karur Town",
+    "city": "Karur",
+    "lat": 10.9639,
+    "lon": 78.0826,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-40",
+    "name": "Zeon Charging - Hosur NH44",
+    "city": "Hosur",
+    "lat": 12.7409,
+    "lon": 77.8253,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  },
+  {
+    "id": "tn-41",
+    "name": "Tata Power - Hosur Sipcot",
+    "city": "Hosur",
+    "lat": 12.7112,
+    "lon": 77.83,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-42",
+    "name": "ChargeZone - Hosur Bus Stand",
+    "city": "Hosur",
+    "lat": 12.736,
+    "lon": 77.829,
+    "operator": "ChargeZone",
+    "type": "CCS2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-43",
+    "name": "Tata Power - Krishnagiri NH44",
+    "city": "Krishnagiri",
+    "lat": 12.5266,
+    "lon": 78.214,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-44",
+    "name": "Zeon Charging - Krishnagiri Toll",
+    "city": "Krishnagiri",
+    "lat": 12.518,
+    "lon": 78.226,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  },
+  {
+    "id": "tn-45",
+    "name": "BPCL EV - Namakkal",
+    "city": "Namakkal",
+    "lat": 11.2189,
+    "lon": 78.1677,
+    "operator": "BPCL",
+    "type": "CCS2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-46",
+    "name": "Zeon Charging - Namakkal Bypass",
+    "city": "Namakkal",
+    "lat": 11.225,
+    "lon": 78.17,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-47",
+    "name": "Tata Power - Thanjavur",
+    "city": "Thanjavur",
+    "lat": 10.787,
+    "lon": 79.1378,
+    "operator": "Tata Power",
+    "type": "CCS2/Type 2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-48",
+    "name": "Ather Grid - Thanjavur Big Temple",
+    "city": "Thanjavur",
+    "lat": 10.7828,
+    "lon": 79.1318,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-49",
+    "name": "Zeon Charging - Dindigul NH44",
+    "city": "Dindigul",
+    "lat": 10.3673,
+    "lon": 77.9803,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-50",
+    "name": "Tata Power - Dindigul Town",
+    "city": "Dindigul",
+    "lat": 10.3624,
+    "lon": 77.9695,
+    "operator": "Tata Power",
+    "type": "CCS2/Type 2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-51",
+    "name": "Tata Power - Kanchipuram",
+    "city": "Kanchipuram",
+    "lat": 12.8342,
+    "lon": 79.7036,
+    "operator": "Tata Power",
+    "type": "CCS2/Type 2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-52",
+    "name": "Zeon Charging - Kanchipuram Bypass",
+    "city": "Kanchipuram",
+    "lat": 12.84,
+    "lon": 79.71,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-53",
+    "name": "BPCL EV - Villupuram NH45",
+    "city": "Villupuram",
+    "lat": 11.9404,
+    "lon": 79.4861,
+    "operator": "BPCL",
+    "type": "CCS2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-54",
+    "name": "Tata Power - Villupuram",
+    "city": "Villupuram",
+    "lat": 11.939,
+    "lon": 79.492,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-55",
+    "name": "Tata Power - Tirunelveli",
+    "city": "Tirunelveli",
+    "lat": 8.7139,
+    "lon": 77.7567,
+    "operator": "Tata Power",
+    "type": "CCS2/DC Fast",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-56",
+    "name": "Zeon Charging - Tirunelveli Junction",
+    "city": "Tirunelveli",
+    "lat": 8.7283,
+    "lon": 77.7081,
+    "operator": "Zeon Charging",
+    "type": "CCS2/DC Fast",
+    "power_kw": 50
+  },
+  {
+    "id": "tn-57",
+    "name": "BPCL EV - Thoothukudi",
+    "city": "Thoothukudi",
+    "lat": 8.7642,
+    "lon": 78.1348,
+    "operator": "BPCL",
+    "type": "CCS2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-58",
+    "name": "Tata Power - Nagercoil",
+    "city": "Nagercoil",
+    "lat": 8.1833,
+    "lon": 77.4119,
+    "operator": "Tata Power",
+    "type": "CCS2/Type 2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-59",
+    "name": "Ather Grid - Kumbakonam",
+    "city": "Kumbakonam",
+    "lat": 10.9602,
+    "lon": 79.3845,
+    "operator": "Ather",
+    "type": "Type 2",
+    "power_kw": 3.3
+  },
+  {
+    "id": "tn-60",
+    "name": "BPCL EV - Kumbakonam",
+    "city": "Kumbakonam",
+    "lat": 10.9617,
+    "lon": 79.3881,
+    "operator": "BPCL",
+    "type": "CCS2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-61",
+    "name": "Tata Power - Cuddalore",
+    "city": "Cuddalore",
+    "lat": 11.748,
+    "lon": 79.7714,
+    "operator": "Tata Power",
+    "type": "CCS2/Type 2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-62",
+    "name": "BPCL EV - Pudukkottai",
+    "city": "Pudukkottai",
+    "lat": 10.3833,
+    "lon": 78.8,
+    "operator": "BPCL",
+    "type": "CCS2",
+    "power_kw": 30
+  },
+  {
+    "id": "tn-63",
+    "name": "ChargeZone - Ranipet NH48",
+    "city": "Ranipet",
+    "lat": 12.9249,
+    "lon": 79.3333,
+    "operator": "ChargeZone",
+    "type": "CCS2/DC Fast",
+    "power_kw": 60
+  }
+]
